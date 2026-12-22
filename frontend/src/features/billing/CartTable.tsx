@@ -12,12 +12,14 @@ interface CartTableProps {
   highlightId: string | null;
   highlightTick: number;
   disabled?: boolean;
+  /** An overall discount is active: per-item discounts are switched off. */
+  discountsLocked?: boolean;
   onQuantity: (key: string, quantity: number) => void;
   onDiscount: (key: string, type: DiscountType, value: number) => void;
   onRemove: (key: string) => void;
 }
 
-export function CartTable({ lines, highlightId, highlightTick, disabled, onQuantity, onDiscount, onRemove }: CartTableProps) {
+export function CartTable({ lines, highlightId, highlightTick, disabled, discountsLocked, onQuantity, onDiscount, onRemove }: CartTableProps) {
   if (lines.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -91,7 +93,7 @@ export function CartTable({ lines, highlightId, highlightTick, disabled, onQuant
                   <DiscountInput
                     type={line.discountType}
                     value={line.discountValue}
-                    disabled={disabled}
+                    disabled={disabled || discountsLocked}
                     onChange={(t, d) => onDiscount(key, t, d)}
                   />
                 </td>

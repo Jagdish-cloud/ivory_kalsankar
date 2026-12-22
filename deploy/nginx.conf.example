@@ -1,6 +1,10 @@
-# Nginx reverse proxy for the Ivory Lace API on EC2.
-# TLS for the public hostname should terminate at CloudFront / ACM.
-# This server only needs to speak HTTP to CloudFront (or HTTPS if you attach a cert here).
+# Nginx for Ivory Lace / Kalsankar OS on EC2.
+# Live site: https://houseofkalsankar.com
+# SPA files: /var/www/ivory-lace
+# API:       127.0.0.1:4100  (PM2 ivory-lace-api)
+#
+# After Let's Encrypt, Certbot usually adds the 443 server and HTTP redirect.
+# Keep proxy_pass on 127.0.0.1:4100. Do not point /api at the public IP.
 
 upstream ivory_lace_api {
     server 127.0.0.1:4100;
@@ -9,13 +13,20 @@ upstream ivory_lace_api {
 
 server {
     listen 80 default_server;
-    server_name api.example.com;
+    listen [::]:80 default_server;
+    server_name houseofkalsankar.com www.houseofkalsankar.com;
+
+    root /var/www/ivory-lace;
+    index index.html;
 
     client_max_body_size 12m;
     client_body_timeout 90s;
 
     gzip on;
-    gzip_types application/json text/plain application/javascript;
+    gzip_types application/json text/plain application/javascript text/css image/svg+xml;
+
+    # Camera / barcode capture needs a secure context (HTTPS) and this header.
+    add_header Permissions-Policy "camera=(self)" always;
 
     location /api/health {
         proxy_pass http://ivory_lace_api;
@@ -43,7 +54,13 @@ server {
         proxy_buffering off;
     }
 
+    location /assets/ {
+        expires 7d;
+        add_header Cache-Control "public";
+        try_files $uri =404;
+    }
+
     location / {
-        return 404;
+        try_files $uri $uri/ /index.html;
     }
 }

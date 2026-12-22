@@ -11,6 +11,7 @@ const recipientSchema = z.object({
   name: z.string().trim().max(80).optional().nullable(),
   receiveBills: z.boolean().default(true),
   receiveLowStock: z.boolean().default(true),
+  receiveEod: z.boolean().default(true),
   isActive: z.boolean().default(true),
 });
 

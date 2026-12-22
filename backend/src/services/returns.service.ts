@@ -74,6 +74,7 @@ export interface CreditLine {
   cupLabel: string | null;
   colourName: string | null;
   hsnCode: string | null;
+  categoryName: string | null;
   quantity: number;
   unitPrice: number;
   discountAmount: number;
@@ -123,6 +124,7 @@ export function buildCreditLines(
       cupLabel: item.cupLabel,
       colourName: item.colourName,
       hsnCode: item.hsnCode,
+      categoryName: item.categoryName,
       quantity: input.quantity,
       unitPrice: num(item.unitPrice),
       discountAmount: share(num(item.discountAmount), before.discountAmount),
@@ -469,6 +471,7 @@ export function toCreditNoteDto(cn: CreditNoteDetail) {
       cup: i.cupLabel,
       colour: i.colourName,
       hsnCode: i.hsnCode,
+      categoryName: i.categoryName,
       quantity: i.quantity,
       unitPrice: num(i.unitPrice),
       discountAmount: num(i.discountAmount),

@@ -7,6 +7,7 @@ export interface EmailRecipient {
   name: string | null;
   receiveBills: boolean;
   receiveLowStock: boolean;
+  receiveEod: boolean;
   isActive: boolean;
 }
 

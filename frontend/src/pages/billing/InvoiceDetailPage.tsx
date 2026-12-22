@@ -1,15 +1,17 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Ban, FileX, Mail, Printer, Undo2 } from "lucide-react";
+import { ArrowLeft, Ban, FileX, Mail, Pencil, Printer, Undo2, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { useAuth } from "@/context/AuthContext";
 import { useCancelInvoice, useInvoice } from "@/features/billing/api";
+import { PriceEditModal, SalespersonEditModal } from "@/features/billing/InvoiceAdjustModals";
 import { InvoiceReceipt } from "@/features/billing/InvoiceReceipt";
 import { captureAndEmailBill } from "@/features/billing/emailBill";
 import { extractErrorMessage } from "@/lib/apiClient";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 
 export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,6 +19,10 @@ export function InvoiceDetailPage() {
   const toast = useToast();
   const { data: invoice, isLoading, isError } = useInvoice(id);
   const cancelInvoice = useCancelInvoice();
+  const { user } = useAuth();
+  const canAdjust = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  const [editPrices, setEditPrices] = useState(false);
+  const [editPeople, setEditPeople] = useState(false);
 
   const receiptRef = useRef<HTMLDivElement>(null);
   const [emailing, setEmailing] = useState(false);
@@ -87,6 +93,20 @@ export function InvoiceDetailPage() {
                 <Undo2 className="h-4 w-4" /> Return / Exchange
               </Button>
             )}
+            {canAdjust && invoice.status === "COMPLETED" && (
+              <Button variant="secondary" onClick={() => setEditPeople(true)}>
+                <Users className="h-4 w-4" /> Salesperson
+              </Button>
+            )}
+            {canAdjust &&
+              invoice.status === "COMPLETED" &&
+              invoice.store.chain === "KALSANKAR_OS" &&
+              invoice.creditNotes.length === 0 &&
+              !invoice.replacementFor && (
+                <Button variant="secondary" onClick={() => setEditPrices(true)}>
+                  <Pencil className="h-4 w-4" /> Edit prices
+                </Button>
+              )}
             {invoice.status === "COMPLETED" && invoice.creditNotes.length === 0 && (
               <Button variant="danger" onClick={() => setCancelOpen(true)}>
                 <Ban className="h-4 w-4" /> Cancel Invoice
@@ -141,6 +161,44 @@ export function InvoiceDetailPage() {
           <Card className="mx-auto max-w-3xl p-8">
             <InvoiceReceipt ref={receiptRef} invoice={invoice} />
           </Card>
+
+          {(invoice.priceEdits.length > 0 || invoice.creditChanges.length > 0) && (
+            <Card className="mx-auto max-w-3xl p-4 print:hidden">
+              <h3 className="mb-2 text-sm font-bold text-ink-900">Change history</h3>
+              <ul className="space-y-2 text-sm">
+                {invoice.priceEdits.map((e) => (
+                  <li key={e.id} className="rounded-lg bg-amber-50 px-3 py-2">
+                    <div className="font-medium text-ink-900">
+                      Prices edited: {formatMoney(e.oldTotal)} → {formatMoney(e.newTotal)}
+                      {e.delta !== 0 && ` (${e.delta > 0 ? "collected" : "refunded"} ${formatMoney(Math.abs(e.delta))}${e.settlementMethod ? ` by ${e.settlementMethod.toLowerCase()}` : ""})`}
+                    </div>
+                    <div className="text-xs text-ink-500">
+                      {formatDateTime(e.createdAt)} · {e.userName} · {e.reason}
+                    </div>
+                  </li>
+                ))}
+                {invoice.creditChanges.map((c) => {
+                  const fmt = (v: unknown) =>
+                    Array.isArray(v) && v.length > 0
+                      ? (v as { code: string; name: string; sharePct: number }[]).map((p) => `${p.name} (${p.code}) ${p.sharePct}%`).join(", ")
+                      : "none";
+                  return (
+                    <li key={c.id} className="rounded-lg bg-brand-50/60 px-3 py-2">
+                      <div className="font-medium text-ink-900">
+                        Salesperson changed: {fmt(c.before)} → {fmt(c.after)}
+                      </div>
+                      <div className="text-xs text-ink-500">
+                        {formatDateTime(c.createdAt)} · {c.userName} · {c.reason}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
+          )}
+
+          {editPrices && <PriceEditModal invoice={invoice} onClose={() => setEditPrices(false)} />}
+          {editPeople && <SalespersonEditModal invoice={invoice} onClose={() => setEditPeople(false)} />}
 
           <Modal
             open={cancelOpen}

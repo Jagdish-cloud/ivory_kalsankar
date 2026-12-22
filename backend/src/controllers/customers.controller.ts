@@ -371,7 +371,7 @@ export async function create(req: Request, res: Response) {
         pincode: input.pincode ?? null,
         gstin: input.gstin ?? null,
         notes: input.notes ?? null,
-        isLoyaltyMember: input.isLoyaltyMember ?? false,
+        isLoyaltyMember: input.isLoyaltyMember ?? true,
         storeId: req.auth!.storeId,
       },
     });

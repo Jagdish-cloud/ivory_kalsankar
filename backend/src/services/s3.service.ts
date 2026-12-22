@@ -17,6 +17,33 @@ const PRESIGN_SECONDS = 300;
 
 export const s3Client = new S3Client({ region: env.awsRegion, followRegionRedirects: true });
 
+let bucketClient: Promise<S3Client> | null = null;
+
+/**
+ * Client for the region the bucket really lives in. Pre-signed links are signed for one region and cannot follow
+ * redirects, so a wrong AWS_REGION makes S3 answer "IllegalLocationConstraintException". The bucket's region is read
+ * from the public `x-amz-bucket-region` header and cached; if that lookup fails the configured region is used.
+ */
+function clientForBucket(): Promise<S3Client> {
+  if (!bucketClient) {
+    bucketClient = (async () => {
+      try {
+        const res = await fetch(`https://${env.s3Bucket}.s3.amazonaws.com/`, { method: "HEAD", signal: AbortSignal.timeout(4000) });
+        const region = res.headers.get("x-amz-bucket-region");
+        if (region && region !== env.awsRegion) {
+          logger.warn({ configured: env.awsRegion, actual: region }, "AWS_REGION differs from the S3 bucket region; using the bucket region");
+          return new S3Client({ region, followRegionRedirects: true });
+        }
+      } catch (err) {
+        logger.warn({ err }, "Could not detect the S3 bucket region; using AWS_REGION");
+        bucketClient = null; // try again next time
+      }
+      return s3Client;
+    })();
+  }
+  return bucketClient;
+}
+
 function requireBucket() {
   if (!env.s3Bucket) {
     throw new ApiError(503, "Document storage is not configured. Set S3_BUCKET or AWS_S3_BUCKET.");
@@ -57,6 +84,10 @@ function folderFor(entityType: DocumentEntityType, shopId: string | null, now = 
       return `${prefix}shops/${shopId}/invoices/${year}/${month}`;
     case "EXPENSE":
       return `${prefix}shops/${shopId}/expenses/${year}/${month}`;
+    case "EXPENSE_REPORT":
+      return `${prefix}shops/${shopId}/expense-reports/${year}/${month}`;
+    case "EMPLOYEE_PHOTO":
+      return `${prefix}shops/${shopId}/employee-photos`;
     case "PURCHASE_ORDER":
       return `${prefix}shops/${shopId}/purchase-orders/${year}/${month}`;
     case "PRODUCT_IMAGE":
@@ -82,7 +113,7 @@ export function buildObjectKey(args: { entityType: DocumentEntityType; shopId: s
 export async function putObject(args: { key: string; body: Buffer; contentType: string }) {
   requireBucket();
   try {
-    await s3Client.send(
+    await (await clientForBucket()).send(
       new PutObjectCommand({
         Bucket: env.s3Bucket,
         Key: args.key,
@@ -102,7 +133,7 @@ export async function presignGet(args: { key: string; filename: string; disposit
   const safeName = args.filename.replace(/["\r\n]/g, "_");
   try {
     return await getSignedUrl(
-      s3Client,
+      await clientForBucket(),
       new GetObjectCommand({
         Bucket: env.s3Bucket,
         Key: args.key,
@@ -118,7 +149,7 @@ export async function presignGet(args: { key: string; filename: string; disposit
 export async function deleteObject(key: string) {
   requireBucket();
   try {
-    await s3Client.send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: key }));
+    await (await clientForBucket()).send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: key }));
   } catch (err) {
     throw mapS3Error(err, "Could not delete the file from storage.");
   }

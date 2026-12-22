@@ -11,11 +11,14 @@ import {
   createCheckout,
   invoiceDetailInclude,
   MAX_BILL_AMOUNT,
+  productCategoryName,
+  resolveSalespeople,
   storeDto,
   toInvoiceDto,
   type InvoiceDetail,
 } from "@/services/billing.service";
 import { claimForPos } from "@/services/transfers.service";
+import { editInvoicePrices } from "@/services/invoiceEdit.service";
 import { resolveStoredImageUrl } from "@/services/documents.service";
 
 // ---------------------------------------------------------------------------
@@ -23,7 +26,7 @@ import { resolveStoredImageUrl } from "@/services/documents.service";
 // ---------------------------------------------------------------------------
 
 const sellableInclude = {
-  product: { include: { images: { orderBy: { sortOrder: "asc" as const }, take: 1 } } },
+  product: { include: { images: { orderBy: { sortOrder: "asc" as const }, take: 1 }, category: true, sareeDetail: true } },
   size: true,
   cup: true,
   colour: true,
@@ -48,6 +51,7 @@ async function toSellable(variant: SellableVariant, owner: StoreRow, currentStor
     colour: variant.colour?.name ?? null,
     colourHex: variant.colour?.hex ?? null,
     hsnCode: variant.product.hsnCode,
+    categoryName: productCategoryName(variant.product),
     imageUrl: firstImage ? await resolveStoredImageUrl(firstImage) : null,
     mrp: num(variant.mrp),
     finalPrice: num(variant.finalPrice),
@@ -210,6 +214,18 @@ const createInvoiceSchema = z.object({
     )
     .min(1, "Add at least one payment"),
   notes: z.string().trim().max(500).optional().nullable(),
+  overallDiscount: z
+    .object({
+      type: z.enum(["PERCENT", "AMOUNT"]),
+      value: z.coerce.number().min(0),
+      promotionId: z.string().uuid().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+  salespeople: z
+    .array(z.object({ employeeId: z.string().uuid(), sharePct: z.coerce.number().min(0).max(100) }))
+    .max(6)
+    .optional(),
 });
 
 export async function createInvoice(req: Request, res: Response) {
@@ -224,6 +240,8 @@ export async function createInvoice(req: Request, res: Response) {
         userId,
         notes: input.notes,
         payments: input.payments,
+        overallDiscount: input.overallDiscount ?? null,
+        salespeople: input.salespeople,
         lines: input.items.map((item) => ({
           variantId: item.variantId,
           ownerStoreId: storeId,
@@ -484,4 +502,73 @@ export async function cancelInvoice(req: Request, res: Response) {
 
   const full = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: invoiceDetailInclude });
   res.json(toInvoiceDto(full));
+}
+
+/**
+ * Manager / super admin changes who is credited with a sale after billing. Applies to every invoice of the same
+ * checkout (a split bill is one sale) and is written to the credit-change log with the reason and the old/new split.
+ */
+export async function updateInvoiceSalespeople(req: Request, res: Response) {
+  const id = req.params.id as string;
+  const { userId, role, storeId } = req.auth!;
+  const input = z
+    .object({
+      salespeople: z.array(z.object({ employeeId: z.string().uuid(), sharePct: z.coerce.number().gt(0).max(100) })).max(6),
+      reason: z.string().trim().min(3, "Please give a reason (min 3 characters)").max(300),
+    })
+    .parse(req.body);
+
+  const actor = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
+
+  await prisma.$transaction(async (tx) => {
+    const invoice = await tx.invoice.findUnique({ where: { id } });
+    if (!invoice || (role !== "SUPER_ADMIN" && invoice.storeId !== storeId && invoice.billedAtStoreId !== storeId)) {
+      throw new ApiError(404, "Invoice not found");
+    }
+    if (invoice.status === "CANCELLED") throw new ApiError(409, "A cancelled invoice cannot be changed");
+
+    const group = invoice.checkoutGroupId
+      ? await tx.invoice.findMany({ where: { checkoutGroupId: invoice.checkoutGroupId, status: "COMPLETED" }, include: { salespeople: true } })
+      : [{ ...invoice, salespeople: await tx.invoiceSalesperson.findMany({ where: { invoiceId: invoice.id } }) }];
+
+    const resolved = await resolveSalespeople(tx, input.salespeople, invoice.billedAtStoreId);
+    const snapshot = (rows: { employeeCode: string; employeeName: string; sharePct: unknown }[]) =>
+      rows.map((r) => ({ code: r.employeeCode, name: r.employeeName, sharePct: Number(r.sharePct) }));
+
+    for (const inv of group) {
+      await tx.invoiceSalesperson.deleteMany({ where: { invoiceId: inv.id } });
+      if (resolved.length > 0) {
+        await tx.invoiceSalesperson.createMany({ data: resolved.map((r) => ({ ...r, invoiceId: inv.id })) });
+      }
+      await tx.salesCreditChange.create({
+        data: {
+          invoiceId: inv.id,
+          userId,
+          userName: actor.name,
+          reason: input.reason,
+          before: snapshot(inv.salespeople),
+          after: snapshot(resolved),
+        },
+      });
+    }
+  });
+
+  const updated = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: invoiceDetailInclude });
+  res.json(toInvoiceDto(updated));
+}
+/** Kalsankar OS: manager / super admin corrects item prices on a finished invoice (audited, totals recomputed). */
+export async function updateInvoicePrices(req: Request, res: Response) {
+  const input = z
+    .object({
+      items: z.array(z.object({ itemId: z.string().uuid(), unitPrice: z.coerce.number().positive() })).min(1).max(100),
+      reason: z.string().trim().min(3, "Please give a reason (min 3 characters)").max(300),
+      settlementMethod: z.enum(["CASH", "UPI", "CARD"]).nullable().optional(),
+    })
+    .parse(req.body);
+  const { userId, role, storeId } = req.auth!;
+  const actor = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
+  const id = req.params.id as string;
+  await editInvoicePrices({ invoiceId: id, ...input, actor: { userId, userName: actor.name, role, storeId } });
+  const updated = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: invoiceDetailInclude });
+  res.json(toInvoiceDto(updated));
 }

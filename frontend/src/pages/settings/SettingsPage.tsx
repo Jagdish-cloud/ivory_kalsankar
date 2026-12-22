@@ -143,6 +143,7 @@ export function SettingsPage() {
                   <th className="py-2 pr-3">Recipient</th>
                   <th className="py-2 pr-3 text-center">Bills</th>
                   <th className="py-2 pr-3 text-center">Low stock</th>
+                  <th className="py-2 pr-3 text-center">Day-end report</th>
                   <th className="py-2 pr-3 text-center">Active</th>
                   <th className="py-2 text-right" />
                 </tr>
@@ -154,7 +155,7 @@ export function SettingsPage() {
                       <div className="font-medium text-ink-900">{r.email}</div>
                       {r.name && <div className="text-xs text-ink-500">{r.name}</div>}
                     </td>
-                    {(["receiveBills", "receiveLowStock", "isActive"] as const).map((field) => (
+                    {(["receiveBills", "receiveLowStock", "receiveEod", "isActive"] as const).map((field) => (
                       <td key={field} className="py-2.5 pr-3 text-center">
                         <input
                           type="checkbox"

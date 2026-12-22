@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import JsBarcode from "jsbarcode";
 import { formatMoney } from "@/lib/format";
+import { renderBarcodeBitmap } from "@/lib/barcodeRaster";
 import type { LabelFields, LabelPreset, QueueItem } from "@/features/labels/presets";
 
-/** Crisp, resolution-independent CODE128 (SVG scales to any sticker size without blurring when printed). */
+/** CODE128 as SVG for on-screen / package slips. Sticker labels use the 1-bit bitmap in `BarcodeBitmap` instead. */
 export function BarcodeSvg({ value, showText, textMm }: { value: string; showText: boolean; textMm: number }) {
   const ref = useRef<SVGSVGElement>(null);
 
@@ -23,11 +24,65 @@ export function BarcodeSvg({ value, showText, textMm }: { value: string; showTex
     }
   }, [value, showText, textMm]);
 
-  return <svg ref={ref} className="h-full w-full" />;
+  return <svg ref={ref} className="h-full w-full" shapeRendering="crispEdges" />;
+}
+
+/**
+ * Pure black 1-bit barcode whose modules are whole printer dots. It is printed unscaled and unsmoothed, which is what
+ * keeps the bars dark on thermal sticker printers.
+ */
+export function BarcodeBitmap({
+  value,
+  maxWidthMm,
+  dpi,
+  bold,
+  showText,
+  textMm,
+}: {
+  value: string;
+  maxWidthMm: number;
+  dpi: number;
+  bold: boolean;
+  showText: boolean;
+  textMm: number;
+}) {
+  const bitmap = useMemo(() => renderBarcodeBitmap(value, { dpi, maxWidthMm, heightMm: 12, bold }), [value, dpi, maxWidthMm, bold]);
+  if (!bitmap) return <div className="text-center text-[2mm]">{value}</div>;
+  return (
+    <div className="flex h-full flex-col items-center">
+      <img
+        src={bitmap.url}
+        alt={value}
+        draggable={false}
+        style={{
+          width: `${bitmap.widthMm}mm`,
+          maxWidth: "100%",
+          height: "100%",
+          minHeight: 0,
+          flex: "1 1 0",
+          imageRendering: "pixelated",
+          printColorAdjust: "exact",
+          WebkitPrintColorAdjust: "exact",
+        }}
+      />
+      {showText && (
+        <div
+          className="font-mono font-semibold text-black"
+          style={{ fontSize: `${textMm * 0.8}mm`, lineHeight: 1.1, letterSpacing: "0.02em", whiteSpace: "nowrap" }}
+        >
+          {value}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface LabelProps {
   item: QueueItem;
+  /** Printer resolution in dots per inch (203 for most thermal sticker printers). */
+  dpi?: number;
+  /** Thicken the bars by one dot for a darker print. */
+  bold?: boolean;
   barcode: string;
   preset: LabelPreset;
   fields: LabelFields;
@@ -38,7 +93,7 @@ interface LabelProps {
   sellingPrice?: boolean;
 }
 
-export function Label({ item, barcode, preset, fields, textScale, firm, sellingPrice }: LabelProps) {
+export function Label({ item, barcode, preset, fields, textScale, firm, sellingPrice, dpi = 203, bold = false }: LabelProps) {
   const baseMm = Math.min(preset.labelH * 0.14, 3.4) * textScale;
   const variant = [item.size, item.cup, item.colour].filter(Boolean).join(" / ");
   const small = { fontSize: `${baseMm * 0.85}mm`, lineHeight: 1.15 } as const;
@@ -110,7 +165,14 @@ export function Label({ item, barcode, preset, fields, textScale, firm, sellingP
       )}
 
       <div className="min-h-0 flex-1 py-[0.4mm]">
-        <BarcodeSvg value={barcode} showText={fields.barcodeText} textMm={baseMm} />
+        <BarcodeBitmap
+          value={barcode}
+          maxWidthMm={preset.labelW - 2 * Math.max(1, preset.labelW * 0.03)}
+          dpi={dpi}
+          bold={bold}
+          showText={fields.barcodeText}
+          textMm={baseMm}
+        />
       </div>
 
       {isSaree && fields.category && item.sareeCategory && (

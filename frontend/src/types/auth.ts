@@ -27,6 +27,8 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  /** Permanent employee code (EMP-0001); null for super admins. */
+  employeeCode?: string | null;
   /** The store the user is currently acting in. */
   store: StoreSummary;
   /** The user's own store (null for super admins). */
@@ -61,5 +63,7 @@ export interface UserAdminRow {
   storeId: string | null;
   isActive: boolean;
   createdAt: string;
+  employeeId?: string | null;
+  employeeCode?: string | null;
   store: { id: string; name: string; code: string; chain: StoreChain } | null;
 }

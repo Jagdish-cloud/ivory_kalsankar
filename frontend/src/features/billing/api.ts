@@ -81,6 +81,35 @@ export function useCancelInvoice() {
   });
 }
 
+function useInvoiceMutation<V>(fn: (v: V) => Promise<Invoice>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["billing", "invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["reports"] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+    },
+  });
+}
+
+/** Kalsankar OS: manager / super admin edits item prices after billing and payment. */
+export function useUpdateInvoicePrices() {
+  return useInvoiceMutation(
+    async ({ id, ...body }: { id: string; items: { itemId: string; unitPrice: number }[]; reason: string; settlementMethod?: "CASH" | "UPI" | "CARD" | null }) =>
+      (await apiClient.patch<Invoice>(`/billing/invoices/${id}/prices`, body)).data
+  );
+}
+
+/** Manager / super admin changes who is credited with a sale. */
+export function useUpdateInvoiceSalespeople() {
+  return useInvoiceMutation(
+    async ({ id, ...body }: { id: string; salespeople: { employeeId: string; sharePct: number }[]; reason: string }) =>
+      (await apiClient.patch<Invoice>(`/billing/invoices/${id}/salespeople`, body)).data
+  );
+}
+
 /** Resolve the QR printed on a bill to the invoice it belongs to. */
 export function useInvoiceByToken(token: string | undefined) {
   return useQuery({

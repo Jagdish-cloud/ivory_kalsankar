@@ -29,6 +29,7 @@ export interface SellableVariant {
   colour: string | null;
   colourHex: string | null;
   hsnCode: string | null;
+  categoryName: string | null;
   imageUrl: string | null;
   mrp: number;
   /** GST-inclusive selling price per piece. */
@@ -55,6 +56,8 @@ export interface CartLine {
   size: string | null;
   cup: string | null;
   colour: string | null;
+  hsnCode: string | null;
+  categoryName: string | null;
   imageUrl: string | null;
   mrp: number;
   unitPrice: number;
@@ -65,10 +68,30 @@ export interface CartLine {
   discountValue: number;
 }
 
+/** Bill-level discount. `promotionId` stays set only while the cashier keeps the auto-applied promotion unchanged. */
+export interface OverallDiscount {
+  type: DiscountType;
+  value: number;
+  promotionId?: string | null;
+  promotionName?: string | null;
+}
+
+/** Employee credited with a sale (performance tracking only). */
+export interface SalespersonShare {
+  employeeId: string;
+  code: string;
+  name: string;
+  sharePct: number;
+}
+
 export interface BillDraft {
   lines: CartLine[];
   customer: Customer | null;
   notes: string;
+  overall: OverallDiscount | null;
+  /** True once the cashier removed/edited the auto promotion, so it is not re-applied behind their back. */
+  promotionDismissed: boolean;
+  salespeople: SalespersonShare[];
 }
 
 export interface PaymentRow {
@@ -89,6 +112,8 @@ export interface CreateInvoicePayload {
   }[];
   payments: { method: PaymentMethod; amount: number; reference?: string | null }[];
   notes?: string | null;
+  overallDiscount?: { type: DiscountType; value: number; promotionId?: string | null } | null;
+  salespeople?: { employeeId: string; sharePct: number }[];
 }
 
 export type InvoiceStatus = "COMPLETED" | "CANCELLED";
@@ -103,6 +128,7 @@ export interface InvoiceItem {
   cup: string | null;
   colour: string | null;
   hsnCode: string | null;
+  categoryName: string | null;
   quantity: number;
   mrp: number;
   unitPrice: number;
@@ -136,6 +162,27 @@ export interface Invoice {
   qrUrl: string;
   emailedAt: string | null;
   cashier: string;
+  /** Cashier's employee code (bills print this instead of the name). */
+  cashierCode: string | null;
+  salespeople: { employeeId: string; code: string; name: string; sharePct: number }[];
+  overallDiscount: {
+    type: DiscountType;
+    value: number;
+    amount: number;
+    promotionName: string | null;
+    promotionPct: number | null;
+  } | null;
+  priceEdits: {
+    id: string;
+    userName: string;
+    reason: string;
+    oldTotal: number;
+    newTotal: number;
+    delta: number;
+    settlementMethod: PaymentMethod | null;
+    createdAt: string;
+  }[];
+  creditChanges: { id: string; userName: string; reason: string; before: unknown; after: unknown; createdAt: string }[];
   customer: {
     id: string | null;
     code: string | null;
@@ -210,3 +257,4 @@ export interface InvoiceListResponse {
   total: number;
   totals: { completedCount: number; completedAmount: number; completedItems: number };
 }
+

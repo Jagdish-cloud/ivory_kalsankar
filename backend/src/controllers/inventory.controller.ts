@@ -6,7 +6,7 @@ import { ApiError } from "@/middleware/errorHandler";
 import { computeGst } from "@/utils/gst";
 import { buildSkuCode } from "@/utils/sku";
 import { isSuperAdmin } from "@/middleware/auth";
-import { assertStoreInChain, formatSareeId, storeChainOf } from "@/utils/storeChain";
+import { assertStoreInChain, formatInstantSku, formatSareeId, storeChainOf } from "@/utils/storeChain";
 import { resolveBarcode } from "@/utils/barcodeResolver";
 import {
   attachEntityId,
@@ -165,8 +165,12 @@ function productChainWhere(chain: StoreChain | null): Prisma.ProductWhereInput {
   return chain ? { chain } : {};
 }
 
-async function actingStoreForCreate(req: Request): Promise<{ storeId: string; chain: StoreChain }> {
-  const requested = typeof req.body?.storeId === "string" ? req.body.storeId : undefined;
+async function actingStoreForCreate(
+  req: Request,
+  requestedStoreId?: unknown
+): Promise<{ storeId: string; chain: StoreChain }> {
+  const fromBody = typeof req.body?.storeId === "string" ? req.body.storeId : undefined;
+  const requested = typeof requestedStoreId === "string" && requestedStoreId ? requestedStoreId : fromBody;
   if (isSuperAdmin(req) && requested) {
     const store = await prisma.store.findFirst({
       where: { id: requested, isActive: true },
@@ -1087,6 +1091,157 @@ async function updateSaree(
     include: { ...productInclude, specification: true, images: { orderBy: { sortOrder: "asc" } } },
   });
   await respondWithProduct(res, full);
+}
+
+// ---------------------------------------------------------------------------
+// Instant Add: scan a barcode, enter price + product category (+ image / note) and the SKU exists.
+// Everything else is filled in later through the normal edit form.
+// ---------------------------------------------------------------------------
+
+const INSTANT_GST_RATE = 5;
+
+async function peekInstantSku(chain: StoreChain) {
+  const row = await prisma.appSequence.findUnique({ where: { chain } });
+  return chain === StoreChain.KALSANKAR_OS ? formatSareeId((row?.sareeSeq ?? 0) + 1) : formatInstantSku((row?.instantSeq ?? 0) + 1);
+}
+
+/** Preview of the SKU the next Instant Add will receive (the real one is allocated when saving). */
+export async function nextInstantSku(req: Request, res: Response) {
+  const { chain } = await actingStoreForCreate(req, req.query.storeId);
+  res.json({ sku: await peekInstantSku(chain) });
+}
+
+const instantAddSchema = z.object({
+  barcode: z.string().trim().max(120).optional().nullable(),
+  price: z.coerce.number().positive("Enter a valid price"),
+  /** Kalsankar: one of PRODUCT_CATEGORIES (Ivory Lace may use one too, instead of categoryId). */
+  productCategory: z.enum(PRODUCT_CATEGORIES).optional(),
+  /** Ivory Lace: an existing Category id. */
+  categoryId: z.string().uuid().optional(),
+  hsnCode: z.string().trim().max(20).optional().nullable(),
+  note: z.string().trim().max(500).optional().nullable(),
+  images: z.array(imageSchema).max(5).default([]),
+});
+
+export async function instantAdd(req: Request, res: Response) {
+  const { storeId, chain } = await actingStoreForCreate(req);
+  const input = instantAddSchema.parse(req.body);
+  const barcode = input.barcode || null;
+
+  if (barcode) {
+    const clash = await prisma.productVariant.findFirst({
+      where: { OR: [{ barcodeValue: barcode }, { skuCode: barcode }] },
+      select: { skuCode: true },
+    });
+    if (clash) throw new ApiError(409, `Barcode "${barcode}" already belongs to ${clash.skuCode}`);
+  }
+
+  const gst = computeGst(input.price, true, INSTANT_GST_RATE);
+  const note = input.note || null;
+  const images = input.images.map((image) => persistableProductImage(image));
+  const variantPricing = {
+    mrp: input.price,
+    sellingPriceInput: input.price,
+    isGstInclusive: true,
+    gstRate: gst.rate,
+    basePrice: gst.basePrice,
+    gstAmount: gst.gstAmount,
+    finalPrice: gst.finalPrice,
+    lowStockAlertPcs: 0,
+    outOfStockAlertPcs: 0,
+  };
+
+  let productId: string;
+  if (chain === StoreChain.KALSANKAR_OS) {
+    if (!input.productCategory) throw new ApiError(400, "Select a product category");
+    const productCategory = input.productCategory;
+    const user = await prisma.user.findUnique({ where: { id: req.auth!.userId }, select: { name: true } });
+    const product = await prisma.$transaction(async (tx) => {
+      const seq = await tx.appSequence.upsert({
+        where: { chain },
+        create: { chain, sareeSeq: 1 },
+        update: { sareeSeq: { increment: 1 } },
+      });
+      const sku = formatSareeId(seq.sareeSeq);
+      return tx.product.create({
+        data: {
+          chain,
+          styleName: productCategory,
+          internalStyleCode: sku,
+          hsnCode: input.hsnCode || null,
+          description: note,
+          isActive: true,
+          images: { create: images },
+          // Placeholders for the mandatory saree fields; supplier and cost price are filled in when the SKU is edited.
+          sareeDetail: {
+            create: {
+              sareeCategory: productCategory,
+              productCategory,
+              colour: "-",
+              stockStatus: "Available",
+              dateReceived: new Date(),
+              originalStoreId: storeId,
+              createdByName: user?.name ?? null,
+            },
+          },
+          variants: {
+            create: {
+              skuCode: sku,
+              barcodeMode: barcode ? "MANUAL" : "SYSTEM",
+              barcodeValue: barcode ?? sku,
+              ...variantPricing,
+              stocks: { create: { storeId, quantity: 1 } },
+            },
+          },
+        },
+      });
+    });
+    productId = product.id;
+  } else {
+    if (!input.categoryId && !input.productCategory) throw new ApiError(400, "Select a product category");
+    // Ivory Lace can also use a Kalsankar OS product category; it becomes (or reuses) a category of the same name.
+    const category = input.categoryId
+      ? await prisma.category.findUnique({ where: { id: input.categoryId } })
+      : await prisma.category.upsert({ where: { name: input.productCategory! }, update: {}, create: { name: input.productCategory! } });
+    if (!category) throw new ApiError(400, "That product category no longer exists");
+    const product = await prisma.$transaction(async (tx) => {
+      const seq = await tx.appSequence.upsert({
+        where: { chain },
+        create: { chain, instantSeq: 1 },
+        update: { instantSeq: { increment: 1 } },
+      });
+      const sku = formatInstantSku(seq.instantSeq);
+      return tx.product.create({
+        data: {
+          chain,
+          categoryId: category.id,
+          styleName: category.name,
+          internalStyleCode: sku,
+          hsnCode: input.hsnCode || null,
+          description: note,
+          isActive: true,
+          images: { create: images },
+          variants: {
+            create: {
+              skuCode: sku,
+              barcodeMode: barcode ? "MANUAL" : "SYSTEM",
+              barcodeValue: barcode ?? sku,
+              ...variantPricing,
+              stocks: { create: { storeId, quantity: 1 } },
+            },
+          },
+        },
+      });
+    });
+    productId = product.id;
+  }
+
+  await linkProductDocuments(productId, input.images);
+  const full = await prisma.product.findUnique({
+    where: { id: productId },
+    include: { ...productInclude, specification: true, images: { orderBy: { sortOrder: "asc" } } },
+  });
+  await respondWithProduct(res, full, 201);
 }
 
 export async function remove(req: Request, res: Response) {

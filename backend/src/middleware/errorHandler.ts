@@ -27,6 +27,15 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   }
 
   logger.error({ err, requestId: req.requestId, path: req.path, method: req.method }, "unhandled error");
+
+  // P2021 / P2022 = table or column missing: the database has not had `prisma migrate deploy` run.
+  const prismaCode = (err as { code?: unknown } | null)?.code;
+  if (prismaCode === "P2021" || prismaCode === "P2022") {
+    return res.status(500).json({
+      message: "The database is out of date (a table or column is missing). Ask the administrator to run: NODE_ENV=production npm run prisma:migrate:deploy",
+    });
+  }
+
   const message = env.isProduction
     ? "Internal server error"
     : err instanceof Error

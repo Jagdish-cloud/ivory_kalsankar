@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { TextField } from "@/components/ui/Field";
@@ -34,6 +34,12 @@ export function SuppliersPage() {
   const [editing, setEditing] = useState<SupplierLookup | "new" | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [confirmDelete, setConfirmDelete] = useState<SupplierLookup | null>(null);
+  const [search, setSearch] = useState("");
+
+  const needle = search.trim().toLowerCase();
+  const visible = needle
+    ? suppliers.filter((s) => [s.code, s.name, s.phone, s.city, s.state].filter(Boolean).join(" ").toLowerCase().includes(needle))
+    : suppliers;
 
   const isNew = editing === "new";
   const busy = create.isPending || update.isPending || remove.isPending;
@@ -67,7 +73,7 @@ export function SuppliersPage() {
       if (isNew) {
         await create.mutateAsync(payload);
         toast.success("Supplier created");
-      } else if (editing && editing !== "new") {
+      } else if (editing) {
         await update.mutateAsync({ id: editing.id, ...payload });
         toast.success("Supplier updated");
       }
@@ -97,6 +103,17 @@ export function SuppliersPage() {
         <Button onClick={openNew}>
           <Plus className="h-4 w-4" /> New Supplier
         </Button>
+      </div>
+
+      <div className="relative max-w-md">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-300" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search suppliers by code, name, phone or city"
+          aria-label="Search suppliers"
+          className="w-full rounded-lg border border-brand-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+        />
       </div>
 
       <Card className="overflow-x-auto p-0">
@@ -133,7 +150,14 @@ export function SuppliersPage() {
                 </td>
               </tr>
             )}
-            {suppliers.map((supplier) => (
+            {!isLoading && !isError && suppliers.length > 0 && visible.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-ink-500">
+                  No supplier matches &ldquo;{search}&rdquo;.
+                </td>
+              </tr>
+            )}
+            {visible.map((supplier) => (
               <tr key={supplier.id} className="border-b border-brand-50 last:border-0">
                 <td className="px-4 py-3 font-semibold text-ink-900">{supplier.code}</td>
                 <td className="px-4 py-3 text-ink-700">{supplier.name || "—"}</td>
@@ -215,3 +239,4 @@ export function SuppliersPage() {
     </div>
   );
 }
+

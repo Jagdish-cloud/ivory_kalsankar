@@ -6,6 +6,20 @@ import { num, round2 } from "@/utils/money";
 import { formatCustomerCode, formatExchangeNumber, formatInvoiceNumber } from "@/utils/invoiceNumber";
 import { loyaltyPointsFor, loyaltyRatePct } from "@/utils/loyalty";
 import { sellerSnapshot, storeAddress } from "@/utils/storeProfile";
+import { formatEmployeeCode } from "@/utils/employeeCode";
+import { allocateOverallDiscount, overallDiscountTotal, promotionDiscount, type OverallDiscountType } from "@/utils/overallDiscount";
+
+/**
+ * Product category printed on bills. Kalsankar sarees print only their Product Category (never the "Saree Category"
+ * style field); Ivory Lace has no separate product category, so it prints its category name.
+ */
+export function productCategoryName(product: {
+  category?: { name: string } | null;
+  sareeDetail?: { productCategory: string | null } | null;
+}): string | null {
+  if (product.sareeDetail) return product.sareeDetail.productCategory || null;
+  return product.category?.name || null;
+}
 
 /** A single invoice is never allowed to cross this amount - bigger carts are split automatically. */
 export const MAX_BILL_AMOUNT = 50000;
@@ -171,6 +185,18 @@ export interface CheckoutLineInput {
   discountValue: number;
 }
 
+export interface SalespersonShareInput {
+  employeeId: string;
+  sharePct: number;
+}
+
+export interface OverallDiscountInput {
+  type: OverallDiscountType;
+  value: number;
+  /** Set when the cashier kept the auto-applied promotion unchanged. */
+  promotionId?: string | null;
+}
+
 export interface CheckoutParams {
   lines: CheckoutLineInput[];
   payments: PaymentInput[];
@@ -180,6 +206,40 @@ export interface CheckoutParams {
   userId: string;
   notes?: string | null;
   exchangeId?: string | null;
+  /** Bill-level discount; cannot be combined with per-item discounts. */
+  overallDiscount?: OverallDiscountInput | null;
+  /** Employees credited with the sale (performance tracking only). Shares must total 100. */
+  salespeople?: SalespersonShareInput[];
+}
+
+/** Resolves and validates the salespeople of a sale. Employees must be active and work at the billing store. */
+export async function resolveSalespeople(tx: Tx, shares: SalespersonShareInput[] | undefined, storeId: string) {
+  if (!shares || shares.length === 0) return [];
+  const ids = shares.map((s) => s.employeeId);
+  if (new Set(ids).size !== ids.length) throw new ApiError(400, "A salesperson was added twice");
+  const total = round2(shares.reduce((s, x) => s + x.sharePct, 0));
+  if (Math.abs(total - 100) > 0.009) throw new ApiError(400, `Salesperson shares must add up to 100% (now ${total}%)`);
+  if (shares.some((s) => !(s.sharePct > 0))) throw new ApiError(400, "Every salesperson needs a share above 0%");
+  const employees = await tx.employee.findMany({ where: { id: { in: ids } } });
+  if (employees.length !== ids.length) throw new ApiError(400, "A selected salesperson no longer exists");
+  return shares.map((share) => {
+    const employee = employees.find((e) => e.id === share.employeeId)!;
+    if (employee.status !== "ACTIVE") throw new ApiError(400, `${employee.name} is not an active employee`);
+    if (employee.storeId !== storeId) throw new ApiError(400, `${employee.name} is not assigned to this branch`);
+    return {
+      employeeId: employee.id,
+      employeeCode: formatEmployeeCode(employee.employeeNo),
+      employeeName: employee.name,
+      storeId: employee.storeId,
+      sharePct: round2(share.sharePct),
+    };
+  });
+}
+
+/** Whether promotions are switched on globally (AppSetting `promotions.enabled`, default on). */
+export async function promotionsEnabled(tx: Tx): Promise<boolean> {
+  const row = await tx.appSetting.findUnique({ where: { key: "promotions.enabled" } });
+  return row ? row.value !== "false" : true;
 }
 
 export interface CheckoutResult {
@@ -203,7 +263,7 @@ export async function createCheckout(tx: Tx, params: CheckoutParams): Promise<Ch
   const [variants, owners] = await Promise.all([
     tx.productVariant.findMany({
       where: { id: { in: variantIds } },
-      include: { product: true, size: true, cup: true, colour: true },
+      include: { product: { include: { category: true, sareeDetail: true } }, size: true, cup: true, colour: true },
     }),
     tx.store.findMany({ where: { id: { in: ownerIds } } }),
   ]);
@@ -244,6 +304,54 @@ export async function createCheckout(tx: Tx, params: CheckoutParams): Promise<Ch
     };
     preparedByOwner.set(input.ownerStoreId, [...(preparedByOwner.get(input.ownerStoreId) ?? []), prepared]);
   }
+
+  // ---- Overall discount: spread over the lines as rupee discounts (keeps GST, rounding and bill splitting exact) ----
+  let overallInfo: { type: OverallDiscountType; value: number; promotionId: string | null; promotionName: string | null; promotionPct: number | null } | null = null;
+  if (params.overallDiscount && params.overallDiscount.value > 0) {
+    const all = Array.from(preparedByOwner.values()).flat();
+    if (all.some((p) => p.discountValue > 0)) {
+      throw new ApiError(400, "Use either item discounts or an overall discount, not both");
+    }
+    const od = params.overallDiscount;
+    if (od.type === "PERCENT" && od.value > 100) throw new ApiError(400, "Overall discount percentage must be between 0 and 100");
+    const grossByLine = all.map((p) => round2(p.unitPrice * p.quantity));
+    const grossSum = round2(grossByLine.reduce((s, g) => s + g, 0));
+    if (od.type === "AMOUNT" && od.value > grossSum + 0.009) throw new ApiError(400, "Overall discount cannot exceed the bill amount");
+    const total = overallDiscountTotal(grossSum, od.type, od.value);
+
+    let promotion: { id: string; name: string; percent: number } | null = null;
+    if (od.promotionId) {
+      const promo = await tx.promotion.findUnique({ where: { id: od.promotionId } });
+      // A promotion only applies to bills of its own brand.
+      const billedAtChain = (await tx.store.findUnique({ where: { id: billedAtStoreId }, select: { chain: true } }))?.chain;
+      if (promo && promo.isActive && promo.chain === billedAtChain && (await promotionsEnabled(tx))) {
+        const expected = promotionDiscount(grossSum, {
+          minPurchase: num(promo.minPurchase),
+          percent: num(promo.percent),
+          maxDiscount: num(promo.maxDiscount),
+        });
+        // Only record the promotion when the cashier left its discount untouched; an edited value is a manual discount.
+        if (expected > 0 && Math.abs(expected - total) <= 0.01) promotion = { id: promo.id, name: promo.name, percent: num(promo.percent) };
+      }
+    }
+
+    allocateOverallDiscount(grossByLine, total).forEach((amount, index) => {
+      const line = all[index];
+      line.discountType = "AMOUNT";
+      line.discountValue = amount;
+    });
+    overallInfo = {
+      type: od.type,
+      value: round2(od.value),
+      promotionId: promotion?.id ?? null,
+      promotionName: promotion?.name ?? null,
+      promotionPct: promotion?.percent ?? null,
+    };
+  }
+
+  const salespeople = await resolveSalespeople(tx, params.salespeople, billedAtStoreId);
+  const cashierEmployee = await tx.employee.findUnique({ where: { userId } });
+  const cashierEmployeeCode = cashierEmployee ? formatEmployeeCode(cashierEmployee.employeeNo) : null;
 
   // One set of invoices per owning store, each set split so no invoice passes MAX_BILL_AMOUNT.
   interface Draft {
@@ -358,8 +466,29 @@ export async function createCheckout(tx: Tx, params: CheckoutParams): Promise<Ch
         amountPaid: round2(invoicePayments.reduce((s, p) => s + p.amount, 0)),
         totalQuantity: draft.quantity,
         loyaltyPointsEarned: points,
+        cashierEmployeeCode,
+        ...(overallInfo
+          ? {
+              overallDiscountType: overallInfo.type,
+              // A rupee overall discount is shown per invoice (its share), a percentage stays as typed.
+              overallDiscountValue: overallInfo.type === "PERCENT" ? overallInfo.value : draft.discountTotal,
+              overallDiscountAmount: draft.discountTotal,
+              promotionId: overallInfo.promotionId,
+              promotionName: overallInfo.promotionName,
+              promotionPct: overallInfo.promotionPct,
+            }
+          : {}),
         notes: params.notes || null,
         exchangeId: params.exchangeId ?? null,
+        salespeople: {
+          create: salespeople.map((s) => ({
+            employeeId: s.employeeId,
+            employeeCode: s.employeeCode,
+            employeeName: s.employeeName,
+            storeId: s.storeId,
+            sharePct: s.sharePct,
+          })),
+        },
         items: {
           create: draft.pieces.map(({ line, priced }) => {
             const variant = variantById.get(line.input.variantId)!;
@@ -372,6 +501,7 @@ export async function createCheckout(tx: Tx, params: CheckoutParams): Promise<Ch
               cupLabel: variant.cup?.label ?? null,
               colourName: variant.colour?.name ?? null,
               hsnCode: variant.product.hsnCode,
+              categoryName: productCategoryName(variant.product),
               quantity: priced.quantity,
               mrp: num(variant.mrp),
               unitPrice: line.unitPrice,
@@ -442,6 +572,9 @@ export const invoiceDetailInclude = {
   store: true,
   billedAtStore: true,
   user: { select: { id: true, name: true } },
+  salespeople: { orderBy: { sharePct: "desc" as const } },
+  priceEdits: { orderBy: { createdAt: "asc" as const } },
+  creditChanges: { orderBy: { createdAt: "asc" as const } },
   customer: { select: { id: true, customerNo: true } },
   creditNotes: { orderBy: { createdAt: "asc" as const }, select: { id: true, creditNoteNumber: true, createdAt: true, totalAmount: true, exchangeId: true } },
   exchange: { select: { id: true, exchangeNo: true, type: true, originalInvoice: { select: { id: true, invoiceNumber: true, createdAt: true } } } },
@@ -501,6 +634,42 @@ export function toInvoiceDto(invoice: InvoiceDetail) {
     qrUrl: qrUrlFor(invoice.qrToken),
     emailedAt: invoice.emailedAt,
     cashier: invoice.user.name,
+    /** Employee code of the cashier - bills print this instead of the name. */
+    cashierCode: invoice.cashierEmployeeCode,
+    salespeople: invoice.salespeople.map((s) => ({
+      employeeId: s.employeeId,
+      code: s.employeeCode,
+      name: s.employeeName,
+      sharePct: num(s.sharePct),
+    })),
+    overallDiscount:
+      invoice.overallDiscountType && num(invoice.overallDiscountAmount) > 0
+        ? {
+            type: invoice.overallDiscountType,
+            value: num(invoice.overallDiscountValue),
+            amount: num(invoice.overallDiscountAmount),
+            promotionName: invoice.promotionName,
+            promotionPct: invoice.promotionPct === null ? null : num(invoice.promotionPct),
+          }
+        : null,
+    priceEdits: invoice.priceEdits.map((e) => ({
+      id: e.id,
+      userName: e.userName,
+      reason: e.reason,
+      oldTotal: num(e.oldTotal),
+      newTotal: num(e.newTotal),
+      delta: num(e.delta),
+      settlementMethod: e.settlementMethod,
+      createdAt: e.createdAt,
+    })),
+    creditChanges: invoice.creditChanges.map((c) => ({
+      id: c.id,
+      userName: c.userName,
+      reason: c.reason,
+      before: c.before,
+      after: c.after,
+      createdAt: c.createdAt,
+    })),
     customer: {
       id: invoice.customerId,
       code: invoice.customer ? formatCustomerCode(invoice.customer.customerNo) : null,
@@ -518,6 +687,7 @@ export function toInvoiceDto(invoice: InvoiceDetail) {
       cup: item.cupLabel,
       colour: item.colourName,
       hsnCode: item.hsnCode,
+      categoryName: item.categoryName,
       quantity: item.quantity,
       mrp: num(item.mrp),
       unitPrice: num(item.unitPrice),

@@ -10,3 +10,4 @@ backend/.env.test
 .DS_Store
 logs/
 *.log
+*.tsbuildinfo

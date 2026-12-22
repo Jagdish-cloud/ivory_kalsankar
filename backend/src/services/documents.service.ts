@@ -9,7 +9,7 @@ const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 const PRESIGN_SECONDS = s3Config.presignSeconds;
 
-const IMAGE_TYPES = new Set(["PRODUCT_IMAGE", "USER_PROFILE"] as DocumentEntityType[]);
+const IMAGE_TYPES = new Set(["PRODUCT_IMAGE", "USER_PROFILE", "EMPLOYEE_PHOTO"] as DocumentEntityType[]);
 const ORG_TYPES = new Set(["ORGANIZATION_AGREEMENT", "ORGANIZATION_OTHER"] as DocumentEntityType[]);
 
 const MIME_BY_EXT: Record<string, string[]> = {

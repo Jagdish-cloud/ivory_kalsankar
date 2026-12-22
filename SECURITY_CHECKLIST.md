@@ -11,9 +11,9 @@
 
 ## Network
 
-- [ ] RDS is not publicly reachable
-- [ ] EC2 security group allows 80/443 only from CloudFront / your admin IP as designed
-- [ ] CloudFront uses HTTPS; HTTP redirects to HTTPS
+- [ ] PostgreSQL on the DB EC2 is not publicly reachable
+- [ ] API EC2 security group allows 80/443; DB EC2 allows 5432 only from the API security group
+- [ ] Nginx uses HTTPS (Let’s Encrypt); HTTP redirects to HTTPS
 - [ ] `CORS_ORIGIN` is the production https origin (comma-separated if needed)
 - [ ] `trust proxy` is enabled behind Nginx (already in code)
 

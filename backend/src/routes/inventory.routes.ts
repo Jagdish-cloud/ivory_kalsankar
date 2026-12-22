@@ -4,7 +4,9 @@ import {
   currentVerificationBatch,
   generateVerificationBatch,
   getById,
+  instantAdd,
   list,
+  nextInstantSku,
   nextSareeId,
   outOfStock,
   previewGst,
@@ -21,6 +23,8 @@ const router = Router();
 
 router.get("/label-variants", asyncHandler(labelVariants));
 router.get("/sarees/next-id", asyncHandler(nextSareeId));
+router.get("/instant-add/next-sku", asyncHandler(nextInstantSku));
+router.post("/instant-add", asyncHandler(instantAdd));
 router.get("/verification-batches/current", asyncHandler(currentVerificationBatch));
 router.post("/verification-batches", requireRole("MANAGER", "SUPER_ADMIN"), asyncHandler(generateVerificationBatch));
 router.post("/sarees/verify", asyncHandler(verifySaree));

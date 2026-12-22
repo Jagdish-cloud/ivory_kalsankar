@@ -381,3 +381,36 @@ export async function uploadImages(
   );
   return res.data.files;
 }
+
+export interface InstantAddPayload {
+  barcode?: string | null;
+  price: number;
+  /** Kalsankar OS: one of the product categories. */
+  productCategory?: string;
+  /** Ivory Lace: an existing category id. */
+  categoryId?: string;
+  hsnCode?: string | null;
+  note?: string | null;
+  images?: { url: string; imageType: string; sortOrder: number; documentId?: string }[];
+}
+
+/** The SKU the next Instant Add will receive (preview only; the real id is issued on save). */
+export function useNextInstantSku() {
+  return useQuery({
+    queryKey: ["instant-next-sku"],
+    queryFn: async () => (await apiClient.get<{ sku: string }>("/inventory/instant-add/next-sku")).data,
+  });
+}
+
+export function useInstantAdd() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: InstantAddPayload) => (await apiClient.post<ProductDetail>("/inventory/instant-add", payload)).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inventory-products"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["saree-next-id"] });
+      queryClient.invalidateQueries({ queryKey: ["instant-next-sku"] });
+    },
+  });
+}

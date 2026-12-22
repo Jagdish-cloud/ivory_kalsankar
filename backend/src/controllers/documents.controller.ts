@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { z } from "zod";
+import { DocumentEntityType } from "@prisma/client";
 import { ApiError } from "@/middleware/errorHandler";
 import {
   deleteDocument,
@@ -36,16 +37,7 @@ export async function list(req: Request, res: Response) {
   const query = z
     .object({
       shopId: z.string().uuid().optional(),
-      entityType: z.enum([
-        "INVOICE",
-        "EXPENSE",
-        "PURCHASE_ORDER",
-        "PRODUCT_IMAGE",
-        "SHOP_DOCUMENT",
-        "ORGANIZATION_AGREEMENT",
-        "ORGANIZATION_OTHER",
-        "USER_PROFILE",
-      ]).optional(),
+      entityType: z.nativeEnum(DocumentEntityType).optional(),
       entityId: z.string().optional(),
     })
     .parse(req.query);

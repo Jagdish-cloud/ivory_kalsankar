@@ -133,7 +133,54 @@ function packOwner(lines: CartLine[]): { quantity: number; net: number; pieces: 
   return out;
 }
 
-export function computeTotals(lines: CartLine[]): BillTotals {
+/** Gross (pre-discount, GST-inclusive) amount of a line. */
+export const lineGross = (line: Pick<CartLine, "unitPrice" | "quantity">) => round2(line.unitPrice * line.quantity);
+
+/** Rupee value of an overall discount on a bill whose gross total is `gross` (mirrors backend `overallDiscountTotal`). */
+export function overallDiscountTotal(gross: number, type: DiscountType, value: number): number {
+  const raw = type === "PERCENT" ? round2((gross * value) / 100) : round2(value);
+  return Math.min(round2(gross), Math.max(0, raw));
+}
+
+/** Spreads a bill-level discount over the lines in proportion to gross (mirrors backend `allocateOverallDiscount`). */
+export function allocateOverall(grossByLine: number[], total: number): number[] {
+  const grossSum = round2(grossByLine.reduce((s, g) => s + g, 0));
+  if (grossSum <= 0 || total <= 0) return grossByLine.map(() => 0);
+  let used = 0;
+  return grossByLine.map((g, index) => {
+    if (index === grossByLine.length - 1) return Math.min(g, Math.max(0, round2(total - used)));
+    const part = Math.min(g, round2((total * g) / grossSum));
+    used = round2(used + part);
+    return part;
+  });
+}
+
+/** Promotion discount: percent of the bill, capped at `maxDiscount`, from `minPurchase` upwards. */
+export function promotionDiscount(gross: number, promo: { minPurchase: number; percent: number; maxDiscount: number }): number {
+  if (gross + 0.0001 < promo.minPurchase) return 0;
+  return round2(Math.min(round2((gross * promo.percent) / 100), promo.maxDiscount, gross));
+}
+
+export interface OverallLike {
+  type: DiscountType;
+  value: number;
+}
+
+export function cartGross(lines: CartLine[]): number {
+  return round2(lines.reduce((s, l) => s + lineGross(l), 0));
+}
+
+/** The lines as they will be billed: with an overall discount, each line carries its share as a rupee discount. */
+export function applyOverall(lines: CartLine[], overall: OverallLike | null | undefined): CartLine[] {
+  if (!overall || !(overall.value > 0) || lines.length === 0) return lines;
+  const gross = lines.map(lineGross);
+  const total = overallDiscountTotal(round2(gross.reduce((s, g) => s + g, 0)), overall.type, overall.value);
+  const parts = allocateOverall(gross, total);
+  return lines.map((line, i) => ({ ...line, discountType: "AMOUNT" as const, discountValue: parts[i] }));
+}
+
+export function computeTotals(rawLines: CartLine[], overall?: OverallLike | null): BillTotals {
+  const lines = applyOverall(rawLines, overall);
   let totalQuantity = 0;
   let subtotal = 0;
   let discountTotal = 0;

@@ -1,4 +1,4 @@
-import { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import clsx from "clsx";
 
 const baseFieldClasses =
@@ -38,13 +38,16 @@ interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   error?: string;
 }
 
-export function TextField({ label, hint, required, error, className, ...props }: TextFieldProps) {
+export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField(
+  { label, hint, required, error, className, ...props },
+  ref
+) {
   return (
     <FieldWrapper label={label} hint={hint} required={required} error={error}>
-      <input className={clsx(baseFieldClasses, error && "border-red-300 focus:border-red-400 focus:ring-red-100", className)} {...props} />
+      <input ref={ref} className={clsx(baseFieldClasses, error && "border-red-300 focus:border-red-400 focus:ring-red-100", className)} {...props} />
     </FieldWrapper>
   );
-}
+});
 
 interface TextAreaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;

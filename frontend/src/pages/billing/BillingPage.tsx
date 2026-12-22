@@ -15,7 +15,21 @@ import { CartTable } from "@/features/billing/CartTable";
 import { CustomerPicker } from "@/features/billing/CustomerPicker";
 import { DraftBillPrint } from "@/features/billing/DraftBillPrint";
 import { newPaymentRow, PaymentPanel, paymentsTotal } from "@/features/billing/PaymentPanel";
-import { computeTotals, loyaltyPointsFor, loyaltyRatePct, MAX_BILL_AMOUNT, round2 } from "@/features/billing/pricing";
+import { OverallDiscountPanel } from "@/features/billing/OverallDiscountPanel";
+import { SalespersonPanel, addSalesperson, salesTotal } from "@/features/billing/SalespersonPanel";
+import { lookupEmployee } from "@/features/employees/api";
+import { useActivePromotions } from "@/features/promotions/api";
+import {
+  applyOverall,
+  cartGross,
+  computeTotals,
+  loyaltyPointsFor,
+  loyaltyRatePct,
+  MAX_BILL_AMOUNT,
+  overallDiscountTotal,
+  promotionDiscount,
+  round2,
+} from "@/features/billing/pricing";
 import { ProductSearch } from "@/features/billing/ProductSearch";
 import { ReceiptModal } from "@/features/billing/ReceiptModal";
 import { useBarcodeScanner } from "@/features/billing/useBarcodeScanner";
@@ -48,7 +62,15 @@ export function BillingPage() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const totals = useMemo(() => computeTotals(cart.lines), [cart.lines]);
+  const totals = useMemo(() => computeTotals(cart.lines, cart.overall), [cart.lines, cart.overall]);
+  const gross = useMemo(() => cartGross(cart.lines), [cart.lines]);
+  // With an overall discount each row shows its share of it (the discount boxes are locked).
+  const displayLines = useMemo(() => applyOverall(cart.lines, cart.overall), [cart.lines, cart.overall]);
+  const overallAmount = cart.overall ? overallDiscountTotal(gross, cart.overall.type, cart.overall.value) : 0;
+  const hasItemDiscounts = !cart.overall && cart.lines.some((l) => l.discountValue > 0);
+  const { data: promoData } = useActivePromotions();
+  const salespeopleRef = useRef(cart.salespeople);
+  salespeopleRef.current = cart.salespeople;
   const saving = createInvoice.isPending;
 
   // Keep a lone payment row equal to the bill total until the cashier edits it.
@@ -57,6 +79,32 @@ export function BillingPage() {
     const wanted = totals.grandTotal > 0 ? String(totals.grandTotal) : "";
     if (payments[0].amount !== wanted) setPayments([{ ...payments[0], amount: wanted }]);
   }, [totals.grandTotal, payments, amountEdited]);
+
+  // Auto-apply the best qualifying promotion as the overall discount. The cashier can edit or remove it
+  // (removing stops it coming back for this bill); item discounts and a manual overall discount are never overridden.
+  const { setOverall } = cart;
+  useEffect(() => {
+    if (cart.lines.length === 0) {
+      if (cart.overall) setOverall(null, { dismissPromotion: false });
+      return;
+    }
+    const promos = promoData?.enabled ? promoData.promotions : [];
+    const best = promos
+      .map((p) => ({ p, amount: promotionDiscount(gross, p) }))
+      .filter((x) => x.amount > 0)
+      .sort((a, b) => b.amount - a.amount)[0];
+
+    if (cart.overall?.promotionId) {
+      const current = promos.find((p) => p.id === cart.overall!.promotionId);
+      const amount = current ? promotionDiscount(gross, current) : 0;
+      if (!current || amount <= 0) setOverall(null);
+      else if (Math.abs(amount - cart.overall.value) > 0.001) setOverall({ ...cart.overall, type: "AMOUNT", value: amount });
+      return;
+    }
+    if (!cart.overall && !cart.promotionDismissed && !hasItemDiscounts && best) {
+      setOverall({ type: "AMOUNT", value: best.amount, promotionId: best.p.id, promotionName: best.p.name });
+    }
+  }, [cart.lines.length, cart.overall, cart.promotionDismissed, gross, hasItemDiscounts, promoData, setOverall]);
 
   const focusScanInput = useCallback(() => {
     window.setTimeout(() => scanInputRef.current?.focus(), 0);
@@ -109,6 +157,24 @@ export function BillingPage() {
       const code = rawCode.trim();
       if (!code) return;
 
+      // An employee ID card scanned at the counter credits that person with the sale.
+      if (/^emp\s*-?\s*\d+$/i.test(code)) {
+        try {
+          const employee = await lookupEmployee(code);
+          cart.setSalespeople(addSalesperson(salespeopleRef.current, employee));
+          beepSuccess();
+          setFeedback({ tone: "success", message: `Salesperson: ${employee.name} (${employee.code})` });
+        } catch (err) {
+          beepError();
+          const message = extractErrorMessage(err, "Could not look up that employee");
+          setFeedback({ tone: "error", message });
+          toast.error(message);
+        } finally {
+          focusScanInput();
+        }
+        return;
+      }
+
       setPendingScans((n) => n + 1);
       try {
         const variant = await scanBarcode(code);
@@ -126,7 +192,7 @@ export function BillingPage() {
         focusScanInput();
       }
     },
-    [addScanned, focusScanInput, toast]
+    [addScanned, cart, focusScanInput, toast]
   );
 
   const cartLocked = phase === "pay" || saving;
@@ -166,8 +232,9 @@ export function BillingPage() {
       else if (line.quantity > line.stock) list.push(`${line.skuCode}: only ${line.stock} in stock`);
     }
     if (cart.lines.length > 0 && totals.grandTotal <= 0) list.push("Bill total must be greater than zero");
+    if (cart.salespeople.length > 1 && salesTotal(cart.salespeople) !== 100) list.push("Salesperson shares must total 100%");
     return list;
-  }, [cart.lines, totals.grandTotal]);
+  }, [cart.lines, cart.salespeople, totals.grandTotal]);
 
   const paymentIssues = useMemo(() => {
     const list: string[] = [];
@@ -232,6 +299,10 @@ export function BillingPage() {
         reference: p.reference.trim() || null,
       })),
       notes: cart.notes.trim() || null,
+      overallDiscount: cart.overall
+        ? { type: cart.overall.type, value: cart.overall.value, promotionId: cart.overall.promotionId ?? null }
+        : null,
+      salespeople: cart.salespeople.map((p) => ({ employeeId: p.employeeId, sharePct: cart.salespeople.length === 1 ? 100 : p.sharePct })),
     };
 
     try {
@@ -336,11 +407,12 @@ export function BillingPage() {
             )}
           </div>
           <CartTable
-            lines={cart.lines}
+            lines={displayLines}
             highlightId={highlight.id}
             highlightTick={highlight.tick}
             disabled={cartLocked}
             onQuantity={changeQuantity}
+            discountsLocked={!!cart.overall}
             onDiscount={cart.setDiscount}
             onRemove={cart.removeLine}
           />
@@ -356,12 +428,23 @@ export function BillingPage() {
           disabled={cartLocked}
         />
 
+        <SalespersonPanel salespeople={cart.salespeople} disabled={saving || phase === "pay"} onChange={cart.setSalespeople} />
+
+        <OverallDiscountPanel
+          overall={cart.overall}
+          gross={gross}
+          amount={overallAmount}
+          hasItemDiscounts={hasItemDiscounts}
+          disabled={cartLocked || cart.lines.length === 0}
+          onChange={(next) => cart.setOverall(next, { dismissPromotion: true })}
+        />
+
         <Card className="p-4">
           <h3 className="mb-3 text-sm font-bold text-ink-900">Bill Summary</h3>
           <dl className="space-y-1.5 text-sm">
             <SummaryRow label={`Subtotal (${totals.totalQuantity} pcs)`} value={formatMoney(totals.subtotal)} />
             {totals.discountTotal > 0 && (
-              <SummaryRow label="Discount" value={`- ${formatMoney(totals.discountTotal)}`} tone="success" />
+              <SummaryRow label={cart.overall ? "Overall discount" : "Discount"} value={`- ${formatMoney(totals.discountTotal)}`} tone="success" />
             )}
             <SummaryRow label="Taxable value" value={formatMoney(totals.taxableAmount)} muted />
             <SummaryRow label="CGST" value={formatMoney(totals.cgst)} muted />
@@ -466,8 +549,10 @@ export function BillingPage() {
         <div className="pointer-events-none absolute -left-[10000px] top-0 w-[210mm] print:static print:left-auto print:top-auto print:w-full" aria-hidden>
           <DraftBillPrint
             store={user.store}
-            cashier={user.name}
+            cashier={user.employeeCode ?? user.name}
             lines={cart.lines}
+            overall={cart.overall}
+            salespeople={cart.salespeople}
             customer={cart.customer}
             notes={cart.notes}
           />

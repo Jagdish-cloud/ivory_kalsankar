@@ -2,8 +2,9 @@ import cron from "node-cron";
 import { env } from "@/config/env";
 import { logger } from "@/config/logger";
 import { sendLowStockReport } from "@/services/lowStockReport.service";
+import { autoCloseAllStores } from "@/services/eod.service";
 
-let task: ReturnType<typeof cron.schedule> | null = null;
+let tasks: ReturnType<typeof cron.schedule>[] = [];
 
 function isPrimaryInstance() {
   const instance = process.env.NODE_APP_INSTANCE;
@@ -18,9 +19,8 @@ export function startScheduler() {
   }
   if (!cron.validate(env.lowStockCron)) {
     logger.warn({ expression: env.lowStockCron }, "LOW_STOCK_CRON is not a valid cron expression - low stock email disabled");
-    return;
-  }
-  task = cron.schedule(
+  } else {
+  tasks.push(cron.schedule(
     env.lowStockCron,
     async () => {
       try {
@@ -40,11 +40,32 @@ export function startScheduler() {
       }
     },
     { timezone: env.cronTimezone }
-  );
+  ));
   logger.info({ expression: env.lowStockCron, timezone: env.cronTimezone }, "low stock email scheduled");
+  }
+
+  if (!cron.validate(env.eodCron)) {
+    logger.warn({ expression: env.eodCron }, "EOD_CRON is not a valid cron expression - automatic end-of-day close disabled");
+    return;
+  }
+  tasks.push(
+    cron.schedule(
+      env.eodCron,
+      async () => {
+        try {
+          const results = await autoCloseAllStores();
+          logger.info({ results }, "automatic end-of-day close");
+        } catch (err) {
+          logger.error({ err }, "automatic end-of-day close failed");
+        }
+      },
+      { timezone: env.cronTimezone }
+    )
+  );
+  logger.info({ expression: env.eodCron, timezone: env.cronTimezone }, "automatic end-of-day close scheduled");
 }
 
 export function stopScheduler() {
-  task?.stop();
-  task = null;
+  tasks.forEach((t) => t.stop());
+  tasks = [];
 }

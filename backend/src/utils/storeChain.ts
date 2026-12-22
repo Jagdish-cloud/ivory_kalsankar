@@ -6,6 +6,11 @@ export function formatSareeId(seq: number) {
   return `DKS-${seq}`;
 }
 
+/** SKU id issued to Ivory Lace items created through Instant Add. */
+export function formatInstantSku(seq: number) {
+  return `IL-${seq}`;
+}
+
 export async function storeChainOf(storeId: string): Promise<StoreChain> {
   const store = await prisma.store.findUnique({ where: { id: storeId }, select: { chain: true } });
   if (!store) throw new ApiError(404, "Store not found");

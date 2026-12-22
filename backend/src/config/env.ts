@@ -74,6 +74,8 @@ export const env = {
   },
   /** Cron expression for the end-of-day low stock email (server local time unless CRON_TZ is set). */
   lowStockCron: process.env.LOW_STOCK_CRON ?? "0 21 * * *",
+  /** Cron expression for the automatic end-of-day close + report email for branches that did not close manually. */
+  eodCron: process.env.EOD_CRON ?? "30 22 * * *",
   cronTimezone: process.env.CRON_TZ ?? "Asia/Kolkata",
   defaultEmailRecipient: process.env.DEFAULT_EMAIL_RECIPIENT ?? "",
 

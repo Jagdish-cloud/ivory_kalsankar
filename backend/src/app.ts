@@ -23,6 +23,12 @@ import reportsRoutes from "@/routes/reports.routes";
 import emailRecipientsRoutes from "@/routes/emailRecipients.routes";
 import settingsRoutes from "@/routes/settings.routes";
 import transfersRoutes from "@/routes/transfers.routes";
+import employeesRoutes from "@/routes/employees.routes";
+import attendanceRoutes from "@/routes/attendance.routes";
+import promotionsRoutes from "@/routes/promotions.routes";
+import expensesRoutes from "@/routes/expenses.routes";
+import closingRoutes from "@/routes/closing.routes";
+import walkoutsRoutes from "@/routes/walkouts.routes";
 
 export const app = express();
 
@@ -72,6 +78,12 @@ app.use("/api/reports", requireAuth, reportsRoutes);
 app.use("/api/email-recipients", requireAuth, emailRecipientsRoutes);
 app.use("/api/settings", requireAuth, settingsRoutes);
 app.use("/api/transfers", requireAuth, transfersRoutes);
+app.use("/api/employees", requireAuth, employeesRoutes);
+app.use("/api/attendance", requireAuth, attendanceRoutes);
+app.use("/api/promotions", requireAuth, promotionsRoutes);
+app.use("/api/expenses", requireAuth, expensesRoutes);
+app.use("/api/closing", requireAuth, closingRoutes);
+app.use("/api/walkouts", requireAuth, walkoutsRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

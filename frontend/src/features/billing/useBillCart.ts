@@ -10,7 +10,7 @@ const DRAFT_KEY = BILL_DRAFT_STORAGE_KEY;
 /** A cart line is one variant sold out of one store's stock. */
 export const lineKey = (line: { variantId: string; ownerStoreId: string }) => `${line.variantId}:${line.ownerStoreId}`;
 
-const emptyDraft: BillDraft = { lines: [], customer: null, notes: "" };
+const emptyDraft: BillDraft = { lines: [], customer: null, notes: "", overall: null, promotionDismissed: false, salespeople: [] };
 
 function loadDraft(): BillDraft {
   try {
@@ -24,6 +24,9 @@ function loadDraft(): BillDraft {
         : [],
       customer: parsed.customer ?? null,
       notes: parsed.notes ?? "",
+      overall: parsed.overall ?? null,
+      promotionDismissed: parsed.promotionDismissed ?? false,
+      salespeople: Array.isArray(parsed.salespeople) ? parsed.salespeople : [],
     };
   } catch {
     return emptyDraft;
@@ -32,7 +35,7 @@ function loadDraft(): BillDraft {
 
 function saveDraft(draft: BillDraft) {
   try {
-    if (draft.lines.length === 0 && !draft.customer && !draft.notes) {
+    if (draft.lines.length === 0 && !draft.customer && !draft.notes && draft.salespeople.length === 0) {
       localStorage.removeItem(DRAFT_KEY);
     } else {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -59,6 +62,8 @@ export function variantToLine(variant: SellableVariant): CartLine {
     size: variant.size,
     cup: variant.cup,
     colour: variant.colour,
+    hsnCode: variant.hsnCode,
+    categoryName: variant.categoryName,
     imageUrl: variant.imageUrl,
     mrp: variant.mrp,
     unitPrice: variant.finalPrice,
@@ -173,6 +178,26 @@ export function useBillCart() {
 
   const setNotes = useCallback((notes: string) => commit({ ...draftRef.current, notes }), [commit]);
 
+  /** Sets (or clears) the bill-level discount. Setting a real overall discount zeroes every item discount. */
+  const setOverall = useCallback(
+    (overall: BillDraft["overall"], opts?: { dismissPromotion?: boolean }) => {
+      const current = draftRef.current;
+      const active = !!overall && overall.value > 0;
+      commit({
+        ...current,
+        overall: active ? overall : null,
+        promotionDismissed: opts?.dismissPromotion ?? current.promotionDismissed,
+        lines: active ? current.lines.map((l) => ({ ...l, discountType: "PERCENT" as const, discountValue: 0 })) : current.lines,
+      });
+    },
+    [commit]
+  );
+
+  const setSalespeople = useCallback(
+    (salespeople: BillDraft["salespeople"]) => commit({ ...draftRef.current, salespeople }),
+    [commit]
+  );
+
   const clear = useCallback(() => commit(emptyDraft), [commit]);
 
   /** Re-check stock/price of restored draft lines against the server. */
@@ -209,6 +234,11 @@ export function useBillCart() {
     lines: draft.lines,
     customer: draft.customer,
     notes: draft.notes,
+    overall: draft.overall,
+    promotionDismissed: draft.promotionDismissed,
+    salespeople: draft.salespeople,
+    setOverall,
+    setSalespeople,
     addVariant,
     setQuantity,
     setDiscount,
@@ -219,3 +249,4 @@ export function useBillCart() {
     refreshStock,
   };
 }
+

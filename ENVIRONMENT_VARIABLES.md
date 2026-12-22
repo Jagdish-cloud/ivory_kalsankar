@@ -20,12 +20,12 @@ Copy an example to `.env` or `.env.production` on the machine. Git ignores those
 | Name | Required | Notes |
 |---|---|---|
 | `NODE_ENV` | production: yes | `development` / `production` |
-| `DATABASE_URL` | yes | Prisma + pool params on RDS |
+| `DATABASE_URL` | yes | Prisma + pool params. Production: `10.0.143.204`, `sslmode=disable` on EC2 Postgres |
 | `JWT_SECRET` | yes | Production: ≥ 32 chars, not the example value |
-| `JWT_EXPIRES_IN` | no | Default `7d`; use `100y` to keep users signed in permanently |
+| `JWT_EXPIRES_IN` | no | Default `100y` (users stay signed in) |
 | `PORT` | no | Default `4100` |
-| `CORS_ORIGIN` | production: yes | Comma-separated browser origins |
-| `APP_PUBLIC_URL` | production: yes | Invoice QR base URL, no trailing slash |
+| `CORS_ORIGIN` | production: yes | Live: `https://houseofkalsankar.com` (add `https://www.houseofkalsankar.com` if that host is used) |
+| `APP_PUBLIC_URL` | production: yes | Invoice QR base URL, no trailing slash. Live: `https://houseofkalsankar.com` |
 | `LOG_LEVEL` | no | `debug` (dev) / `info` (prod) |
 | `REQUEST_TIMEOUT_MS` | no | Default `90000` |
 | `ENABLE_LOCAL_UPLOADS` | no | `true` only for legacy local `/uploads` |
@@ -35,8 +35,9 @@ Copy an example to `.env` or `.env.production` on the machine. Git ignores those
 | `EMAIL_FROM` | no | |
 | `DEFAULT_EMAIL_RECIPIENT` | no | Used by seed only |
 | `LOW_STOCK_CRON` | no | Default `0 21 * * *` |
+| `EOD_CRON` | no | Default `30 22 * * *`. Closes every active branch that has not been closed for the day and emails the report with the expense Excel |
 | `CRON_TZ` | no | Default `Asia/Kolkata` |
-| `AWS_REGION` | no | Default `ap-south-1` |
+| `AWS_REGION` | no | Default `ap-south-1`. Live documents bucket is `ap-south-2` |
 | `S3_BUCKET` or `AWS_S3_BUCKET` | production: yes | Private documents bucket |
 | `S3_DOCUMENTS_PREFIX` | no | Default `documents/` |
 
@@ -46,7 +47,7 @@ Do **not** set `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` in app env files.
 
 | Name | Required | Notes |
 |---|---|---|
-| `VITE_API_BASE_URL` | no | Default `/api`. Same-origin via CloudFront. |
+| `VITE_API_BASE_URL` | no | Default `/api`. Same-origin via Nginx. |
 
 Files: `frontend/.env.development`, `frontend/.env.production`, `frontend/.env.example`.
 

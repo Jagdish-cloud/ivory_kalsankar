@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/prismaClient";
 import { ApiError } from "@/middleware/errorHandler";
+import { formatEmployeeCode } from "@/utils/employeeCode";
+import { syncEmployeeForUser } from "@/services/employees.service";
 
 const roleSchema = z.enum(["SUPER_ADMIN", "MANAGER", "CASHIER"]);
 
@@ -31,7 +33,13 @@ const userSelect = {
   isActive: true,
   createdAt: true,
   store: { select: { id: true, name: true, code: true, chain: true } },
+  employee: { select: { id: true, employeeNo: true } },
 } as const;
+
+function withCode<T extends { employee: { id: string; employeeNo: number } | null }>(user: T) {
+  const { employee, ...rest } = user;
+  return { ...rest, employeeId: employee?.id ?? null, employeeCode: employee ? formatEmployeeCode(employee.employeeNo) : null };
+}
 
 function assertStoreRule(role: string, storeId: string | null | undefined) {
   if (role !== "SUPER_ADMIN" && !storeId) throw new ApiError(400, "Managers and cashiers must be assigned to a store");
@@ -39,7 +47,7 @@ function assertStoreRule(role: string, storeId: string | null | undefined) {
 
 export async function list(_req: Request, res: Response) {
   const users = await prisma.user.findMany({ select: userSelect, orderBy: [{ role: "asc" }, { createdAt: "asc" }] });
-  res.json(users);
+  res.json(users.map(withCode));
 }
 
 export async function create(req: Request, res: Response) {
@@ -64,7 +72,10 @@ export async function create(req: Request, res: Response) {
     },
     select: userSelect,
   });
-  res.status(201).json(user);
+  // Every manager / cashier login gets a permanent employee code (EMP-0001, ...).
+  await syncEmployeeForUser({ id: user.id, name: user.name, role: user.role, storeId: user.storeId });
+  const full = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: userSelect });
+  res.status(201).json(withCode(full));
 }
 
 export async function update(req: Request, res: Response) {
@@ -105,5 +116,7 @@ export async function update(req: Request, res: Response) {
     },
     select: userSelect,
   });
-  res.json(user);
+  await syncEmployeeForUser({ id: user.id, name: user.name, role: user.role, storeId: user.storeId });
+  const full = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: userSelect });
+  res.json(withCode(full));
 }

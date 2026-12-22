@@ -1,8 +1,6 @@
-import { FieldWrapper, TextField } from "@/components/ui/Field";
+import { TextField } from "@/components/ui/Field";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useSuppliers, type SupplierLookup } from "@/features/inventory/api";
-
-const baseFieldClasses =
-  "w-full rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-ink-100/40";
 
 export interface SupplierDraftFields {
   supplierCode: string;
@@ -50,38 +48,34 @@ export function SupplierField({ value, onChange }: Props) {
 
   return (
     <div className="space-y-3 sm:col-span-4">
-      <FieldWrapper
-        label="Supplier Code"
-        required
-        hint="Add suppliers from the Suppliers menu. Selecting a code fills name, number, city and state."
-      >
-        <select
-          className={`${baseFieldClasses} ${!value.supplierCode ? "text-ink-300" : ""}`}
+      <div>
+        <span className="mb-1.5 block text-xs font-semibold text-ink-700">
+          Supplier Code<span className="text-brand-500"> *</span>
+        </span>
+        <SearchableSelect
+          clearable
+          placeholder="Type a supplier code, name or city..."
+          emptyText="No supplier matches - add it from the Suppliers menu"
           value={selected?.id ?? (value.supplierCode ? `legacy:${value.supplierCode}` : "")}
-          onChange={(e) => {
-            const id = e.target.value;
+          options={options.map((s) => ({
+            value: s.id,
+            label: supplierLabel(s),
+            hint: [s.city, s.state, s.phone].filter(Boolean).join(" · ") || undefined,
+            keywords: [s.code, s.name, s.city, s.state, s.phone].filter(Boolean).join(" "),
+          }))}
+          onChange={(id) => {
             if (!id) {
-              onChange({
-                supplierCode: "",
-                supplierName: "",
-                supplierPhone: "",
-                supplierCity: "",
-                supplierState: "",
-              });
+              onChange({ supplierCode: "", supplierName: "", supplierPhone: "", supplierCity: "", supplierState: "" });
               return;
             }
             const match = options.find((s) => s.id === id);
             if (match) applySupplier(match);
           }}
-        >
-          <option value="">Select supplier code</option>
-          {options.map((s) => (
-            <option key={s.id} value={s.id}>
-              {supplierLabel(s)}
-            </option>
-          ))}
-        </select>
-      </FieldWrapper>
+        />
+        <span className="mt-1 block text-[11px] text-ink-500">
+          Start typing to see suggestions. Add suppliers from the Suppliers menu. Selecting one fills name, number, city and state.
+        </span>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-4">
         <TextField label="Name" value={value.supplierName} readOnly />
@@ -92,3 +86,4 @@ export function SupplierField({ value, onChange }: Props) {
     </div>
   );
 }
+

@@ -1,6 +1,6 @@
 # Production testing
 
-No automated test suite ships with this app. Do not claim a concurrent-user number until you have measured it.
+Backend unit tests: `cd backend && npm test` (discount / promotion maths, employee codes, expense workbook). Do not claim a concurrent-user number until you have measured it.
 
 ## Local smoke (required before calling a build "ready")
 
@@ -9,7 +9,7 @@ Backend:
 ```bash
 cd backend
 npm run build
-npx prisma migrate deploy
+npm run prisma:migrate:deploy
 npm start
 curl -sS http://127.0.0.1:4100/api/health
 ```
@@ -28,7 +28,7 @@ Manual UI (dev server or `vite preview` behind a proxy to the API):
 1. Sign in (empty login fields — use a real seeded user)
 2. Inventory list loads; a failed API shows an error, not a blank table
 3. Open Billing; confirm protected route bounce when logged out
-4. Browser refresh on `/inventory/stock-overview` works on Vite; on CloudFront it requires the SPA 403/404 → `index.html` rule
+4. Browser refresh on `/inventory/stock-overview` works on Vite; on Nginx it requires `try_files $uri $uri/ /index.html`
 5. Logout clears the session (next page load is the login screen)
 
 S3 (only if local AWS CLI credentials can use the bucket):

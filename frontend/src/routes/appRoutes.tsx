@@ -26,6 +26,7 @@ const LowStockPage = lazy(() => import("@/pages/inventory/LowStockPage").then((m
 const DeadStockPage = lazy(() => import("@/pages/inventory/DeadStockPage").then((m) => ({ default: m.DeadStockPage })));
 const OutOfStockPage = lazy(() => import("@/pages/inventory/OutOfStockPage").then((m) => ({ default: m.OutOfStockPage })));
 const AddSkuPage = lazy(() => import("@/pages/inventory/AddSkuPage").then((m) => ({ default: m.AddSkuPage })));
+const InstantAddPage = lazy(() => import("@/pages/inventory/InstantAddPage").then((m) => ({ default: m.InstantAddPage })));
 const ProductDetailPage = lazy(() =>
   import("@/pages/inventory/ProductDetailPage").then((m) => ({ default: m.ProductDetailPage }))
 );
@@ -54,6 +55,15 @@ const ReportsPage = lazy(() => import("@/pages/reports/ReportsPage").then((m) =>
 const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const StoresPage = lazy(() => import("@/pages/admin/StoresPage").then((m) => ({ default: m.StoresPage })));
 const UsersPage = lazy(() => import("@/pages/admin/UsersPage").then((m) => ({ default: m.UsersPage })));
+const EmployeesPage = lazy(() => import("@/pages/employees/EmployeesPage").then((m) => ({ default: m.EmployeesPage })));
+const EmployeeProfilePage = lazy(() =>
+  import("@/pages/employees/EmployeeProfilePage").then((m) => ({ default: m.EmployeeProfilePage }))
+);
+const AttendancePage = lazy(() => import("@/pages/attendance/AttendancePage").then((m) => ({ default: m.AttendancePage })));
+const PromotionsPage = lazy(() => import("@/pages/admin/PromotionsPage").then((m) => ({ default: m.PromotionsPage })));
+const ExpensesPage = lazy(() => import("@/pages/expenses/ExpensesPage").then((m) => ({ default: m.ExpensesPage })));
+const WalkoutsPage = lazy(() => import("@/pages/walkouts/WalkoutsPage").then((m) => ({ default: m.WalkoutsPage })));
+const CloseDayPage = lazy(() => import("@/pages/closing/CloseDayPage").then((m) => ({ default: m.CloseDayPage })));
 const SuppliersPage = lazy(() => import("@/pages/suppliers/SuppliersPage").then((m) => ({ default: m.SuppliersPage })));
 
 const inventoryHandle = { title: "Inventory", subtitle: "Manage your stock, variants and sizes" };
@@ -103,6 +113,11 @@ export const appRoutes: RouteObject[] = [
             path: "/inventory/add-sku",
             element: <AddSkuPage />,
             handle: { title: "Inventory", subtitle: "Add SKU" },
+          },
+          {
+            path: "/inventory/instant-add",
+            element: <InstantAddPage />,
+            handle: { title: "Inventory", subtitle: "Instant add with barcode" },
           },
           {
             path: "/inventory/barcode-labels",
@@ -172,6 +187,61 @@ export const appRoutes: RouteObject[] = [
               </RequireRole>
             ),
             handle: { title: "Users", subtitle: "Staff accounts and roles" },
+          },
+          {
+            path: "/employees",
+            element: (
+              <RequireRole roles={["SUPER_ADMIN", "MANAGER"]}>
+                <EmployeesPage />
+              </RequireRole>
+            ),
+            handle: { title: "Employees", subtitle: "Staff, ID cards and branch assignments" },
+          },
+          {
+            path: "/employees/:id",
+            element: (
+              <RequireRole roles={["SUPER_ADMIN", "MANAGER"]}>
+                <EmployeeProfilePage />
+              </RequireRole>
+            ),
+            handle: { title: "Employees", subtitle: "Employee profile & ID card" },
+          },
+          {
+            path: "/attendance",
+            element: <AttendancePage />,
+            handle: { title: "Attendance", subtitle: "Scan ID cards to clock in and out" },
+          },
+          {
+            path: "/admin/promotions",
+            element: (
+              <RequireRole roles={["SUPER_ADMIN"]}>
+                <PromotionsPage />
+              </RequireRole>
+            ),
+            handle: { title: "Promotions", subtitle: "Automatic discounts, set separately for each brand" },
+          },
+          {
+            path: "/expenses",
+            element: (
+              <RequireRole roles={["SUPER_ADMIN", "MANAGER"]}>
+                <ExpensesPage />
+              </RequireRole>
+            ),
+            handle: { title: "Expenses", subtitle: "Record, approve and track branch expenses" },
+          },
+          {
+            path: "/walkouts",
+            element: <WalkoutsPage />,
+            handle: { title: "Customer Walkouts", subtitle: "Why customers left without buying" },
+          },
+          {
+            path: "/closing",
+            element: (
+              <RequireRole roles={["SUPER_ADMIN", "MANAGER"]}>
+                <CloseDayPage />
+              </RequireRole>
+            ),
+            handle: { title: "Close Day", subtitle: "Cash reconciliation and end-of-day report" },
           },
           {
             path: "/suppliers",

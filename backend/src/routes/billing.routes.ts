@@ -9,7 +9,10 @@ import {
   listInvoices,
   scan,
   searchVariants,
+  updateInvoicePrices,
+  updateInvoiceSalespeople,
 } from "@/controllers/billing.controller";
+import { requireRole } from "@/middleware/auth";
 import { asyncHandler } from "@/utils/asyncHandler";
 
 const router = Router();
@@ -23,5 +26,7 @@ router.get("/invoices/by-token/:token", asyncHandler(getInvoiceByToken));
 router.get("/invoices/:id", asyncHandler(getInvoice));
 router.post("/invoices/:id/email", asyncHandler(emailInvoiceBill));
 router.post("/invoices/:id/cancel", asyncHandler(cancelInvoice));
+router.patch("/invoices/:id/prices", requireRole("SUPER_ADMIN", "MANAGER"), asyncHandler(updateInvoicePrices));
+router.patch("/invoices/:id/salespeople", requireRole("SUPER_ADMIN", "MANAGER"), asyncHandler(updateInvoiceSalespeople));
 
 export default router;

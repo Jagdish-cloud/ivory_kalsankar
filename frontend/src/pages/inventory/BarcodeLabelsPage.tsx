@@ -19,6 +19,7 @@ import {
 import { useStoreOptions } from "@/features/stores/api";
 import { THEME_META } from "@/lib/branding";
 import { storeBarcode } from "@/lib/barcode";
+import { PRINTER_DPI_OPTIONS } from "@/lib/barcodeRaster";
 import { useDebounced } from "@/lib/useDebounced";
 
 const SETTINGS_KEY = "ivory-lace-label-settings";
@@ -28,10 +29,12 @@ interface Saved {
   fields: LabelFields;
   textScale: number;
   custom: Pick<LabelPreset, "labelW" | "labelH" | "cols" | "gapX" | "gapY">;
+  dpi: number;
+  bold: boolean;
 }
 
 function loadSaved(): Saved {
-  const fallback: Saved = { presetId: "roll-50x25", fields: defaultFields, textScale: 1, custom: { labelW: 50, labelH: 30, cols: 1, gapX: 0, gapY: 0 } };
+  const fallback: Saved = { presetId: "roll-50x25", fields: defaultFields, textScale: 1, custom: { labelW: 50, labelH: 30, cols: 1, gapX: 0, gapY: 0 }, dpi: 203, bold: false };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     return raw ? { ...fallback, ...(JSON.parse(raw) as Partial<Saved>), fields: { ...defaultFields, ...(JSON.parse(raw) as Saved).fields } } : fallback;
@@ -68,6 +71,7 @@ export function BarcodeLabelsPage() {
   const navigate = useNavigate();
   const fromNewSku = params.get("from") === "new-sku";
   const fromPriceChange = params.get("from") === "price-change";
+  const fromInstantAdd = params.get("from") === "instant-add";
   const [autoPrinted, setAutoPrinted] = useState(false);
   const { user } = useAuth();
   const { data: stores } = useStoreOptions();
@@ -79,6 +83,9 @@ export function BarcodeLabelsPage() {
   const [fields, setFields] = useState<LabelFields>(saved.fields);
   const [textScale, setTextScale] = useState(saved.textScale);
   const [custom, setCustom] = useState(saved.custom);
+  const [dpi, setDpi] = useState(saved.dpi);
+  const [bold, setBold] = useState(saved.bold);
+  const [testOnly, setTestOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [skipBlank, setSkipBlank] = useState(0);
   const [confirmPrint, setConfirmPrint] = useState(false);
@@ -102,11 +109,11 @@ export function BarcodeLabelsPage() {
   }, [storeId, user?.store.id]);
 
   useEffect(() => {
-    if (!fromNewSku && !fromPriceChange) return;
+    if (!fromNewSku && !fromPriceChange && !fromInstantAdd) return;
     const onAfter = () => setConfirmPrint(true);
     window.addEventListener("afterprint", onAfter);
     return () => window.removeEventListener("afterprint", onAfter);
-  }, [fromNewSku, fromPriceChange]);
+  }, [fromNewSku, fromPriceChange, fromInstantAdd]);
 
   useEffect(() => {
     if (!fromPriceChange || autoPrinted || queue.length === 0) return;
@@ -119,11 +126,23 @@ export function BarcodeLabelsPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ presetId, fields, textScale, custom } satisfies Saved));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ presetId, fields, textScale, custom, dpi, bold } satisfies Saved));
     } catch {
       /* ignore */
     }
-  }, [presetId, fields, textScale, custom]);
+  }, [presetId, fields, textScale, custom, dpi, bold]);
+
+  // "Print test sticker": print only the first sticker, then go back to the full queue.
+  useEffect(() => {
+    if (!testOnly) return;
+    const reset = () => setTestOnly(false);
+    window.addEventListener("afterprint", reset);
+    const timer = window.setTimeout(() => window.print(), 300);
+    return () => {
+      window.removeEventListener("afterprint", reset);
+      window.clearTimeout(timer);
+    };
+  }, [testOnly]);
 
   const base = labelPresets.find((p) => p.id === presetId) ?? labelPresets[0];
   const preset: LabelPreset = presetId === "custom" ? { ...base, ...custom, rows: 0 } : base;
@@ -162,7 +181,10 @@ export function BarcodeLabelsPage() {
     () => queue.flatMap((item) => Array.from({ length: item.copies }, () => item)),
     [queue]
   );
-  const slots = useMemo(() => [...Array.from({ length: skipBlank }, () => null as QueueItem | null), ...stickers], [stickers, skipBlank]);
+  const slots = useMemo(
+    () => (testOnly ? stickers.slice(0, 1) : [...Array.from({ length: skipBlank }, () => null as QueueItem | null), ...stickers]),
+    [stickers, skipBlank, testOnly]
+  );
 
   const perSheet = preset.sheet ? preset.cols * preset.rows : preset.cols;
   const pages = useMemo(() => {
@@ -209,6 +231,20 @@ export function BarcodeLabelsPage() {
               className="shrink-0 text-xs font-semibold text-ink-500 hover:text-ink-900"
             >
               Skip for now
+            </button>
+          </div>
+        )}
+        {fromInstantAdd && (
+          <div className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+              <div>
+                <p className="text-sm font-semibold text-emerald-800">Item added - check the barcode preview</p>
+                <p className="text-xs text-emerald-700">Review the sticker and use the Print button when you are ready. Afterwards you can go straight back to Instant Add for the next item.</p>
+              </div>
+            </div>
+            <button onClick={() => navigate("/inventory/instant-add")} className="shrink-0 text-xs font-semibold text-ink-500 hover:text-ink-900">
+              Next item
             </button>
           </div>
         )}
@@ -397,12 +433,50 @@ export function BarcodeLabelsPage() {
           )}
         </Card>
 
+        <Card className="p-4">
+          <h3 className="mb-2 text-sm font-bold text-ink-900">3. Print quality</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs font-semibold text-ink-700">
+              Printer resolution
+              <select
+                value={dpi}
+                onChange={(e) => setDpi(Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm font-normal"
+              >
+                {PRINTER_DPI_OPTIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d} dpi{d === 203 ? " (most sticker printers)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-end gap-2 pb-1.5 text-xs font-semibold text-ink-700">
+              <input type="checkbox" checked={bold} onChange={(e) => setBold(e.target.checked)} />
+              Darker (bold) bars
+            </label>
+          </div>
+          <p className="mt-2 text-[11px] text-ink-500">
+            Bars are drawn as solid black dots matched to the printer resolution, so they stay sharp. If a print still looks pale, tick
+            &ldquo;Darker bars&rdquo; and follow the printing tips below.
+          </p>
+        </Card>
+
         <Button className="w-full py-3" disabled={stickers.length === 0} onClick={() => window.print()}>
           <Printer className="h-4 w-4" /> Print {stickers.length} sticker{stickers.length === 1 ? "" : "s"}
         </Button>
-        <p className="text-[11px] text-ink-500">
-          In the print dialog choose your sticker printer, set margins to <b>None</b> and scale to <b>100%</b>.
-        </p>
+        <Button variant="secondary" className="w-full" disabled={stickers.length === 0} onClick={() => setTestOnly(true)}>
+          Print 1 test sticker first
+        </Button>
+        <div className="rounded-xl border border-brand-100 bg-white p-3 text-[11px] leading-relaxed text-ink-500">
+          <p className="mb-1 font-semibold text-ink-700">Printing tips (Windows, iPhone / iPad, Mac)</p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            <li>In the print dialog choose the sticker printer, margins <b>None</b>, scale <b>100%</b> (not &ldquo;Fit to page&rdquo;).</li>
+            <li>Set the paper size to the sticker size and the printer resolution to the same dpi chosen above.</li>
+            <li>In the printer preferences raise <b>Darkness / Density</b> (e.g. 10-15) and lower <b>Print speed</b>; choose &ldquo;Direct thermal&rdquo; or &ldquo;Thermal transfer&rdquo; to match the sticker or ribbon.</li>
+            <li>Turn off any &ldquo;Toner / ink save&rdquo; or &ldquo;Draft&rdquo; mode and clear the printhead with an alcohol wipe.</li>
+            <li>On iPhone / iPad open this page in Safari, tap Share &rarr; Print, and pick an AirPrint-capable sticker printer.</li>
+          </ul>
+        </div>
       </div>
 
       {/* ------------------------------ Live preview / print area ------------------------------ */}
@@ -453,6 +527,8 @@ export function BarcodeLabelsPage() {
                           preset={preset}
                           fields={fields}
                           textScale={textScale}
+                          dpi={dpi}
+                          bold={bold}
                           sellingPrice={user?.store.chain === "KALSANKAR_OS"}
                           firm={
                             ownerOf(item)?.firmName ??
@@ -483,7 +559,11 @@ export function BarcodeLabelsPage() {
             <Button variant="secondary" onClick={() => setConfirmPrint(false)}>
               No — print again
             </Button>
-            <Button onClick={() => navigate("/inventory/stock-overview")}>Yes — go to Stock Overview</Button>
+            {fromInstantAdd ? (
+              <Button onClick={() => navigate("/inventory/instant-add")}>Yes — add next item</Button>
+            ) : (
+              <Button onClick={() => navigate("/inventory/stock-overview")}>Yes — go to Stock Overview</Button>
+            )}
           </>
         }
       >

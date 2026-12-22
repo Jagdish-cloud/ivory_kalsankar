@@ -39,7 +39,7 @@ const emptyForm: FormState = {
   pincode: "",
   gstin: "",
   notes: "",
-  isLoyaltyMember: false,
+  isLoyaltyMember: true,
 };
 
 function fromCustomer(customer: Customer): FormState {

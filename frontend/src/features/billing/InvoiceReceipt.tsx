@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { formatDateTime, formatMobile, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoneyPlain } from "@/lib/format";
 import { THEME_META } from "@/lib/branding";
 import type { Invoice } from "@/types/billing";
 
@@ -10,9 +10,12 @@ interface InvoiceReceiptProps {
   standalone?: boolean;
 }
 
+// Bills and invoices are printed without the rupee symbol - amounts are plain numbers.
+const money = formatMoneyPlain;
+
 function discountLabel(item: Invoice["items"][number]): string {
   if (item.discountAmount <= 0) return "-";
-  return item.discountType === "AMOUNT" ? formatMoney(item.discountAmount) : `${item.discountPct}%`;
+  return item.discountType === "AMOUNT" ? money(item.discountAmount) : `${item.discountPct}%`;
 }
 
 /** GST split per rate, as required on a tax invoice. */
@@ -27,6 +30,11 @@ function gstByRate(invoice: Invoice) {
   return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
 }
 
+function overallLabel(overall: NonNullable<Invoice["overallDiscount"]>): string {
+  if (overall.promotionName) return `Promotion: ${overall.promotionName}`;
+  return overall.type === "PERCENT" ? `Overall discount (${overall.value}%)` : "Overall discount";
+}
+
 /**
  * Printable tax invoice. It is issued in the name of the store that owns the stock (firm name, GSTIN, address),
  * with a line saying where it was billed when that is a different store. There is intentionally no payment section.
@@ -38,6 +46,7 @@ export const InvoiceReceipt = forwardRef<HTMLDivElement, InvoiceReceiptProps>(fu
   const { totals } = invoice;
   const cancelled = invoice.status === "CANCELLED";
   const rates = gstByRate(invoice);
+  const overall = invoice.overallDiscount;
 
   return (
     <div
@@ -69,7 +78,7 @@ export const InvoiceReceipt = forwardRef<HTMLDivElement, InvoiceReceiptProps>(fu
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-2 gap-4 text-xs">
+      <div className="mt-4 text-xs">
         <div className="space-y-0.5">
           <div>
             <span className="text-ink-500">Invoice No: </span>
@@ -87,21 +96,21 @@ export const InvoiceReceipt = forwardRef<HTMLDivElement, InvoiceReceiptProps>(fu
           </div>
           <div>
             <span className="text-ink-500">Cashier: </span>
-            {invoice.cashier}
+            {invoice.cashierCode ?? invoice.cashier}
           </div>
+          {invoice.salespeople.map((s) => (
+            <div key={s.employeeId}>
+              <span className="text-ink-500">Salesman: </span>
+              {s.code}
+              {invoice.salespeople.length > 1 && <span className="text-ink-500"> {s.sharePct}%</span>}
+            </div>
+          ))}
           {invoice.replacementFor && (
             <div>
               <span className="text-ink-500">Replaces invoice: </span>
               {invoice.replacementFor.originalInvoice.invoiceNumber} ({invoice.replacementFor.exchangeNumber})
             </div>
           )}
-        </div>
-        <div className="space-y-0.5 text-right">
-          <div className="text-ink-500">Billed to</div>
-          <div className="font-semibold">{invoice.customer.name ?? "Walk-in Customer"}</div>
-          {invoice.customer.mobile && <div>{formatMobile(invoice.customer.mobile)}</div>}
-          {invoice.customer.code && <div className="text-ink-500">{invoice.customer.code}</div>}
-          {invoice.customer.gstin && <div>GSTIN: {invoice.customer.gstin}</div>}
         </div>
       </div>
 
@@ -110,6 +119,7 @@ export const InvoiceReceipt = forwardRef<HTMLDivElement, InvoiceReceiptProps>(fu
           <tr className="border-y border-ink-300 text-[11px] uppercase tracking-wide text-ink-500">
             <th className="py-2 pr-2">#</th>
             <th className="py-2 pr-2">Item</th>
+            <th className="py-2 pr-2">HSN</th>
             <th className="py-2 pr-2 text-right">Qty</th>
             <th className="py-2 pr-2 text-right">Rate</th>
             <th className="py-2 pr-2 text-right">Disc</th>
@@ -124,17 +134,17 @@ export const InvoiceReceipt = forwardRef<HTMLDivElement, InvoiceReceiptProps>(fu
               <td className="py-2 pr-2">
                 <div className="font-semibold">{item.styleName}</div>
                 <div className="text-[11px] text-ink-500">
-                  {item.skuCode}
+                  {[item.categoryName, item.skuCode].filter(Boolean).join("-")}
                   {[item.size, item.cup, item.colour].filter(Boolean).length > 0 &&
                     `  ${[item.size, item.cup, item.colour].filter(Boolean).join(" / ")}`}
-                  {item.hsnCode && `  HSN ${item.hsnCode}`}
                 </div>
               </td>
+              <td className="py-2 pr-2">{item.hsnCode ?? "-"}</td>
               <td className="py-2 pr-2 text-right">{item.quantity}</td>
-              <td className="py-2 pr-2 text-right">{formatMoney(item.unitPrice)}</td>
-              <td className="py-2 pr-2 text-right">{discountLabel(item)}</td>
+              <td className="py-2 pr-2 text-right">{money(item.unitPrice)}</td>
+              <td className="py-2 pr-2 text-right">{overall ? "-" : discountLabel(item)}</td>
               <td className="py-2 pr-2 text-right">{item.gstRate}%</td>
-              <td className="py-2 text-right font-semibold">{formatMoney(item.lineTotal)}</td>
+              <td className="py-2 text-right font-semibold">{money(item.lineTotal)}</td>
             </tr>
           ))}
         </tbody>
@@ -151,30 +161,34 @@ export const InvoiceReceipt = forwardRef<HTMLDivElement, InvoiceReceiptProps>(fu
         </div>
 
         <dl className="w-full max-w-xs space-y-1 text-xs">
-          <Row label={`Subtotal (${totals.totalQuantity} pcs)`} value={formatMoney(totals.subtotal)} />
-          {totals.discountTotal > 0 && <Row label="Discount" value={`- ${formatMoney(totals.discountTotal)}`} />}
-          <Row label="Taxable value" value={formatMoney(totals.taxableAmount)} muted />
+          <Row label={`Subtotal (${totals.totalQuantity} pcs)`} value={money(totals.subtotal)} />
+          {overall ? (
+            <Row label={overallLabel(overall)} value={`- ${money(overall.amount)}`} />
+          ) : (
+            totals.discountTotal > 0 && <Row label="Discount" value={`- ${money(totals.discountTotal)}`} />
+          )}
+          <Row label="Taxable value" value={money(totals.taxableAmount)} muted />
           {rates.length > 1
             ? rates.map(([rate, v]) => (
                 <Row
                   key={rate}
-                  label={`CGST ${rate / 2}% + SGST ${rate / 2}% on ${formatMoney(v.taxable)}`}
-                  value={formatMoney(v.gst)}
+                  label={`CGST ${rate / 2}% + SGST ${rate / 2}% on ${money(v.taxable)}`}
+                  value={money(v.gst)}
                   muted
                 />
               ))
             : (
               <>
-                <Row label="CGST" value={formatMoney(totals.cgst)} muted />
-                <Row label="SGST" value={formatMoney(totals.sgst)} muted />
+                <Row label="CGST" value={money(totals.cgst)} muted />
+                <Row label="SGST" value={money(totals.sgst)} muted />
               </>
             )}
           {totals.roundOff !== 0 && (
-            <Row label="Round off" value={`${totals.roundOff > 0 ? "+" : "-"} ${formatMoney(Math.abs(totals.roundOff))}`} />
+            <Row label="Round off" value={`${totals.roundOff > 0 ? "+" : "-"} ${money(Math.abs(totals.roundOff))}`} />
           )}
           <div className="flex items-center justify-between border-t border-ink-300 pt-2 text-base font-bold">
             <dt>Grand Total</dt>
-            <dd>{formatMoney(totals.grandTotal)}</dd>
+            <dd>{money(totals.grandTotal)}</dd>
           </div>
         </dl>
       </div>

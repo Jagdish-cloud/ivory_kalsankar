@@ -76,7 +76,7 @@ export function UsersPage() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-ink-500">Create users for each branch and decide what they can do.</p>
+        <p className="text-sm text-ink-500">Create users for each branch and decide what they can do. Managers and cashiers automatically get an employee code (see Employees).</p>
         <Button onClick={openNew}>
           <Plus className="h-4 w-4" /> New User
         </Button>
@@ -86,6 +86,7 @@ export function UsersPage() {
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-brand-100 bg-brand-50/60 text-xs font-semibold uppercase tracking-wide text-ink-500">
+              <th className="px-4 py-3">Code</th>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Email</th>
               <th className="px-4 py-3">Role</th>
@@ -97,20 +98,21 @@ export function UsersPage() {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-ink-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-ink-500">
                   Loading users...
                 </td>
               </tr>
             )}
             {isError && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-red-600">
+                <td colSpan={7} className="px-4 py-8 text-center text-red-600">
                   {extractErrorMessage(error, "Could not load users")}
                 </td>
               </tr>
             )}
             {users.map((user) => (
               <tr key={user.id} className="border-b border-brand-50 last:border-0">
+                <td className="px-4 py-3 font-mono text-xs font-semibold text-ink-700">{user.employeeCode ?? "-"}</td>
                 <td className="px-4 py-3 font-semibold text-ink-900">{user.name}</td>
                 <td className="px-4 py-3 text-ink-700">{user.email}</td>
                 <td className="px-4 py-3">

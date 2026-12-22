@@ -83,6 +83,7 @@ export interface CreditNoteItemDto {
   cup: string | null;
   colour: string | null;
   hsnCode: string | null;
+  categoryName: string | null;
   quantity: number;
   unitPrice: number;
   discountAmount: number;

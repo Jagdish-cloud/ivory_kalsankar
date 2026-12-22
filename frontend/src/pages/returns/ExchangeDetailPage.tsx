@@ -68,6 +68,27 @@ export function ExchangeDetailPage() {
         </div>
       </Card>
 
+      {/* Verification only controls when stock goes back - it never blocks billing or printing for the cashier. */}
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="text-xs text-ink-500">
+          {ex.verification === "PENDING_VERIFICATION"
+            ? "The returned goods are waiting for verification. You can still print the credit note and the replacement bill now; stock is added back once a manager verifies."
+            : "Print the bills for this return / exchange."}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {ex.creditNotes.map((cn) => (
+            <Button key={cn.id} size="sm" onClick={() => setViewCreditNote(cn)}>
+              <Printer className="h-3.5 w-3.5" /> Credit note {cn.creditNoteNumber}
+            </Button>
+          ))}
+          {ex.replacementInvoices.map((inv) => (
+            <Button key={inv.id} size="sm" onClick={() => setViewInvoice(inv)}>
+              <Printer className="h-3.5 w-3.5" /> Bill {inv.invoiceNumber}
+            </Button>
+          ))}
+        </div>
+      </Card>
+
       <div className="grid gap-5 lg:grid-cols-3">
         {/* ----- 1. Original invoice ----- */}
         <Card className="p-4">

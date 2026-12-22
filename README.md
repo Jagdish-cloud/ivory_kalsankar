@@ -2,7 +2,7 @@
 
 Inventory, billing (POS), customers, returns, transfers, reports, and document storage for two branded chains sharing one company database.
 
-This repository is prepared for AWS production (EC2 + RDS + S3 + CloudFront). It is **not** deployed from this codebase automatically.
+This repository is prepared for AWS production (API EC2 + Nginx SPA + PostgreSQL on a private DB EC2 + S3 documents). Live site: `https://houseofkalsankar.com`. It is **not** deployed from this codebase automatically.
 
 ## Tech stack
 
@@ -17,7 +17,7 @@ This repository is prepared for AWS production (EC2 + RDS + S3 + CloudFront). It
 Ivory Lace/
   backend/     Express API (TypeScript, Prisma)
   frontend/    React SPA (Vite)
-  deploy/      PM2, Nginx, IAM, CloudFront examples
+  deploy/      PM2, Nginx, IAM examples
   database/    Reference SQL (Prisma migrations are the source of truth)
 ```
 
@@ -32,11 +32,16 @@ Ivory Lace/
 - Reports
 - Settings (company GSTIN, email recipients)
 - Document upload to S3
+- Employees (EMP-0001 codes, ID card with barcode, branch transfers, status), attendance by barcode scan, salesman designation (no login, credited on bills)
+- Promotions (automatic bill discount with minimum purchase and rupee cap), overall bill discount, manager price edit after billing (audited)
+- Expenses (categories, approval limit, petty cash, no-receipt flags, head-office all-branch view, Excel export)
+- Close Day: cash reconciliation, versioned (revised) expense Excel, automatic end-of-day email with attachment
+- Customer walkout register with follow-up consent and audit trail
 
 ## Not implemented (known limitations)
 
 - Dashboard analytics (`/dashboard` is a placeholder)
-- Purchases and Expenses (nav placeholders; S3 folders exist only)
+- Purchases (nav placeholder)
 
 Isolation is **store + chain**, not per-shop tenancy. Customers and lookups are shared. Cross-store barcode billing is intentional.
 
@@ -83,7 +88,10 @@ S3: run `aws configure` locally. Do not put AWS access keys in `.env`. Productio
 cd backend
 npm run build
 npm start
-npm run prisma:migrate:deploy
+npm run prisma:migrate:deploy  # loads .env.production when NODE_ENV=production
 npm run prisma:studio
+npm test                    # discount / promotion maths, employee codes, expense workbook
+npm run backfill:employees  # one-off: create Employee rows for existing users (safe to re-run)
+npm run prisma:drift        # compare migrations with schema.prisma (needs SHADOW_DATABASE_URL)
 npm run test:low-stock:dry
 ```

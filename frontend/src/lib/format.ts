@@ -9,6 +9,11 @@ export function formatMoney(value: number): string {
   return formatCurrency(value, 2);
 }
 
+/** Amount with Indian digit grouping and two decimals but no currency symbol (bills and invoices print without it). */
+export function formatMoneyPlain(value: number): string {
+  return value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 export function formatDate(value: string | Date | null | undefined): string {
   if (!value) return "-";
   const date = typeof value === "string" ? new Date(value) : value;

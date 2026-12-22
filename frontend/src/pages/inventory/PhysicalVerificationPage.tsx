@@ -30,7 +30,7 @@ export function PhysicalVerificationPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
 
-  const { data, isLoading } = useCurrentVerificationBatch();
+  const { data, isLoading, isError, error: loadError } = useCurrentVerificationBatch();
   const generate = useGenerateVerificationBatch();
   const batch = data?.batch ?? null;
   const scannerReady = Boolean(batch) && !batch?.completedAt && !busy && !confirmReplace;
@@ -123,6 +123,12 @@ export function PhysicalVerificationPage() {
       {isLoading ? (
         <Card>
           <p className="py-8 text-center text-sm text-ink-500">Loading sample...</p>
+        </Card>
+      ) : isError ? (
+        <Card>
+          <p className="py-8 text-center text-sm text-red-600">
+            {extractErrorMessage(loadError, "Could not load the verification sample")}
+          </p>
         </Card>
       ) : !batch ? (
         <Card>

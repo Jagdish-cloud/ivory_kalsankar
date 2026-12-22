@@ -13,6 +13,11 @@ import {
   Undo2,
   Building2,
   Factory,
+  UserCog,
+  CalendarCheck,
+  Receipt,
+  DoorOpen,
+  ClipboardCheck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme } from "@/hooks/useAppTheme";
@@ -21,6 +26,7 @@ import type { UserRole } from "@/types/auth";
 
 const ivoryInventorySub = [
   { to: "/inventory/stock-overview", label: "Stock Overview" },
+  { to: "/inventory/instant-add", label: "Instant Add" },
   { to: "/inventory/stock-matrix", label: "Stock Matrix" },
   { to: "/inventory/low-stock", label: "Low Stock" },
   { to: "/inventory/out-of-stock", label: "Out of Stock" },
@@ -30,6 +36,7 @@ const ivoryInventorySub = [
 
 const sareeInventorySub = [
   { to: "/inventory/add-sku", label: "Add New" },
+  { to: "/inventory/instant-add", label: "Instant Add" },
   { to: "/inventory/stock-overview", label: "Saree List" },
   { to: "/inventory/out-of-stock", label: "Out of Stock" },
   { to: "/inventory/dead-stock", label: "Dead Stock" },
@@ -54,9 +61,15 @@ const returnsSubItems = [
   { to: "/returns/verification", label: "Verification Queue" },
 ];
 
+const employeeSubItems = [
+  { to: "/employees", label: "All Employees", end: true },
+  { to: "/attendance", label: "Attendance" },
+];
+
 const adminSubItems = [
   { to: "/admin/stores", label: "Stores & Branches" },
   { to: "/admin/users", label: "Users" },
+  { to: "/admin/promotions", label: "Promotions" },
 ];
 
 export function Sidebar() {
@@ -83,6 +96,11 @@ export function Sidebar() {
     { to: "/returns", label: "Returns & Exchange", icon: Undo2, sub: returnsSubItems },
     ...(isSaree ? [{ to: "/suppliers", label: "Suppliers", icon: Factory }] : []),
     { to: "/customers", label: "Customers", icon: Users },
+    { to: "/employees", label: "Employees", icon: UserCog, sub: employeeSubItems, roles: ["SUPER_ADMIN", "MANAGER"] },
+    { to: "/attendance", label: "Attendance", icon: CalendarCheck, roles: ["CASHIER"] },
+    { to: "/expenses", label: "Expenses", icon: Receipt, roles: ["SUPER_ADMIN", "MANAGER"] },
+    { to: "/walkouts", label: "Walkouts", icon: DoorOpen },
+    { to: "/closing", label: "Close Day", icon: ClipboardCheck, roles: ["SUPER_ADMIN", "MANAGER"] },
     { to: "/purchases", label: "Purchases", icon: Truck },
     { to: "/transfers", label: "Transfers", icon: ArrowLeftRight, sub: transferSubItems },
     { to: "/reports", label: "Reports", icon: BarChart3 },
